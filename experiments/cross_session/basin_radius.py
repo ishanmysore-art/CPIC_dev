@@ -22,6 +22,16 @@ Neural-only optimization; behavior is used only in post-hoc frozen-decoder reado
 
     python experiments/cross_session/basin_radius.py --seed 0
     python experiments/cross_session/basin_radius.py --summarize results/basin_radius
+
+WS3 side test (--side180; PREREG section 3 "side hypothesis"): do Haar-start failures come from
+planes near 180 degrees? Controlled latent-level starts on the source model's own units:
+one plane at 150/165/180 degrees with the rest at 0 (the pre-registered test), every plane at
+120/150/180 degrees (180 = -I, the point reflection), a single reflection (det -1, which a
+rotation-only map can never undo) and Haar-random starts (recorded with their determinant).
+Pretrained vs matched random critic, orthogonal map, written with cpic.results
+(experiment "ws3_basin180"). Summarized by experiments/nov23/ws3_alignment.py summarize.
+
+    python experiments/cross_session/basin_radius.py --side180 --seed 0 --out results/nov23
 """
 
 import argparse
@@ -32,7 +42,10 @@ from pathlib import Path
 import numpy as np
 
 from cpic.evaluation import encode
-from cpic.identifiability import recover_linear_map, rotation_by_angle
+from cpic import results
+from cpic.identifiability import (
+    haar_orthogonal, recover_linear_map, reflection, rotation_by_angle, rotation_with_plane_angles,
+)
 from cpic.multisession import BENCHMARK, fit_standard, random_critic_like, transformed_encoder_state
 from cpic.utils.helpers import resolve_device
 from pseudo_pop import BIN_WIDTH_S, DEFAULT_DATA, load_population
@@ -43,6 +56,73 @@ ANGLES = (0, 5, 10, 20, 30, 45, 60, 90)
 INPUT_ANGLES = (0, 5, 20, 45, 90)
 LATENT_CONDITIONS = (("pretrained", "orthogonal"), ("pretrained", "linear"), ("random", "orthogonal"))
 RECOVERED_R2 = 0.9
+# (label, start kind, angle) for the WS3 side test; seeds per start are shared by both critics.
+SIDE_STARTS = (("one_plane_150", "one_plane", 150), ("one_plane_165", "one_plane", 165),
+               ("one_plane_180", "one_plane", 180), ("all_planes_120", "all_planes", 120),
+               ("all_planes_150", "all_planes", 150), ("all_planes_180", "all_planes", 180),
+               ("reflection", "reflection", None), ("haar", "haar", None))
+SIDE_EXPERIMENT = "ws3_basin180"
+
+
+def side_start(kind, angle, d, rng):
+    if kind == "one_plane":
+        return rotation_with_plane_angles(d, [angle], rng)
+    if kind == "all_planes":
+        return rotation_by_angle(d, angle, rng)
+    if kind == "reflection":
+        return reflection(d, rng)
+    return haar_orthogonal(d, rng)
+
+
+def run_side180(args):
+    """WS3 side test: controlled starts with planes near 180 degrees (see the module docstring)."""
+    run_id = f"basin180_s{args.seed}"
+    if results.result_exists(args.out, SIDE_EXPERIMENT, run_id):
+        raise FileExistsError(f"Result already exists: {results.record_path(args.out, SIDE_EXPERIMENT, run_id)}")
+    device = resolve_device(args.device)
+    cfg = dict(BENCHMARK)
+    t0 = time.perf_counter()
+    X, Y, splits = load_population(args.data, "corrected")
+    source = fit_standard(X["train"], device, args.seed, cfg)
+    Z = {s: encode(source, X[s]) for s in ("train", "test")}
+    targets = behavior_targets({"train": Y["train"], "test": Y["test"]}, BIN_WIDTH_S)
+    decoders = fit_source_decoders(Z["train"], {k: v["train"] for k, v in targets.items()})
+    test_targets = {k: v["test"] for k, v in targets.items()}
+    critics = {"pretrained": source.critic,
+               "random": random_critic_like(source.critic, args.seed + 10_000).to(device)}
+    d = cfg["ydim"]
+    Zc = Z["test"].astype(np.float64) - Z["train"].mean(axis=0)
+    timings = {"setup_s": time.perf_counter() - t0}
+
+    t0 = time.perf_counter()
+    rows = []
+    for a, (label, kind, angle) in enumerate(SIDE_STARTS):
+        for init in range(args.n_inits):
+            G0 = side_start(kind, angle, d, np.random.default_rng([args.seed, a, init]))
+            for critic_name in ("pretrained", "random"):
+                rec = recover_linear_map(source, Z["train"], Z["test"], critic=critics[critic_name],
+                                         parametrization="orthogonal", seed=1000 * args.seed + 100 * a + init,
+                                         steps=args.steps, init_G=G0)
+                G = rec.pop("G")
+                # Did the map converge to -I instead of I? (R² against negated centered latents)
+                rec["negated_r2"] = float(1.0 - ((Zc @ G.T + Zc) ** 2).sum() / (Zc ** 2).sum())
+                rec["frozen_decoder_after_map"] = score_decoders(decoders, Z["test"] @ G.T + rec["b"],
+                                                                 test_targets)
+                rec["b"] = rec["b"].tolist()
+                rows.append({"start": label, "kind": kind, "angle_deg": angle, "init": init,
+                             "critic": critic_name, **rec})
+        print(f"side180: start {label} done", flush=True)
+    timings["latent_level_s"] = time.perf_counter() - t0
+    record = results.make_record(
+        SIDE_EXPERIMENT, run_id,
+        config={"seed": args.seed, "cfg": cfg, "steps": args.steps, "n_inits": args.n_inits,
+                "starts": [list(s) for s in SIDE_STARTS], "recovered_r2": RECOVERED_R2,
+                "data": Path(args.data).name, "device": str(device)},
+        metrics={"latent_level": rows,
+                 "identity_frozen_decoder": score_decoders(decoders, Z["test"], test_targets),
+                 "n_units": int(X["train"].shape[1])},
+        splits=splits.as_dict(), timings=timings)
+    print(f"-> {results.write_record(record, args.out)}")
 
 
 def run(args):
@@ -162,15 +242,24 @@ def summarize(results_dir):
 def main():
     parser = argparse.ArgumentParser(description="Basin-radius test for critic-anchored alignment")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--n-inits", type=int, default=3)
+    parser.add_argument("--n-inits", type=int, default=None, dest="n_inits_explicit")
     parser.add_argument("--steps", type=int, default=600)
     parser.add_argument("--data", default=str(DEFAULT_DATA))
     parser.add_argument("--out", default=str(REPO_ROOT / "results" / "basin_radius"))
     parser.add_argument("--device", default="auto")
     parser.add_argument("--summarize", metavar="RESULTS_DIR", default=None)
+    parser.add_argument("--side180", action="store_true",
+                        help="WS3 side test (180-degree starts); default --n-inits 10, --out results/nov23")
     args = parser.parse_args()
+    args.n_inits = 3 if args.n_inits_explicit is None else args.n_inits_explicit
     if args.summarize:
         summarize(args.summarize)
+    elif args.side180:
+        if args.n_inits_explicit is None:
+            args.n_inits = 10
+        if args.out == str(REPO_ROOT / "results" / "basin_radius"):
+            args.out = str(REPO_ROOT / "results" / "nov23")
+        run_side180(args)
     else:
         run(args)
 

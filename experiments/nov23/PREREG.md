@@ -104,3 +104,39 @@ Their sections are added as dated amendments before their main runs:
 - WS5: Loco replication, the powered predictor test, and mechanism.
 
 The powered predictor test reuses the Nov 9 hypothesis and decision rule unchanged, with all dev sessions as targets.
+
+## Amendment, Mon Nov 16, 2026: WS3 implementation details (before any WS3 run)
+
+Nothing in §3's primary endpoint, thresholds or controls changes. This amendment fixes details that §3 leaves open, adds secondary readouts, and adds one secondary arm. Rationale: `experiments/nov23/ws3/DESIGN.md`.
+
+1. **"R · PCA_B" made exact.**
+   - The read-in is z = C Q S⁻¹P(x − m) + μ, with S⁻¹P(x − m) the target's whitened top-32 PC scores. C and μ are the symmetric square root of the source latent covariance and the source latent mean, both from source training latents (neural-only).
+   - Q is the searched orthogonal matrix (Haar over O(d)).
+   - With this, every candidate matches the source latent mean and covariance on training data.
+2. **Candidates and scores.**
+   - 128 Haar draws per run, nested across M (M = k uses the first k).
+   - Each candidate is scored on the same 8 × 512 target training windows.
+   - M = 1 takes the first draw.
+3. **Refinement.**
+   - Rotation stage: Q ← expm(A − Aᵀ)Q₀, 600 Adam steps, learning rate 1e-2, batch 512 (the Nov 9 basin-test settings).
+   - Optional gain stage: per-input-feature gain, 300 steps, with Q fixed.
+   - **The primary endpoint uses the rotation stage.** The gain stage is secondary.
+4. **Random-critic control.** The matched random critic (`random_critic_like`, seed + 10000) both selects and refines.
+5. **Oracle.** Q* is orthogonal Procrustes from whitened target scores to whitened simultaneous source latents (train split). It is a reference, never a method.
+6. **Selection accuracy.** It is reported as pre-registered: every plane within 60° of Q*. At d = 32 this is about 0 by construction, because no Haar draw comes within 60° in every plane (DESIGN.md §4.2). It is therefore supplemented by these secondary readouts:
+   - determinant agreement with Q*;
+   - basin accuracy: the refined Q within 60° of Q*;
+   - mean angle to Q*;
+   - the percentile of Q*'s own score among the 128 candidate scores, per critic.
+7. **Secondary arm (top-k).** Refine the k = 4 best-scoring of M starts, then keep the one with the highest refined training bound. It is evaluated with the same thresholds and its own matched random-critic arm, and labeled secondary.
+8. **Extra readouts.**
+   - Direct R² against point-reflected source latents (2μ − z).
+   - Synthetic setting only: direct R² against Lorenz-symmetry-mapped source latents.
+   - The target PCA refit-probe ceiling.
+9. **Sessions and seeds.**
+   - Sorted-unit setting: source `indy_20160627_01`; targets are the 8 Nov 9 targets (all in the dev pool), 3 seeds.
+   - Synthetic setting: 3 seeds.
+10. **Side test.** Primary cells: one plane at 150°, 165° and 180° (other planes 0), orthogonal map, 10 starts × 3 source seeds. The §3 rule is applied unchanged. Added starts:
+    - all planes at 120°, 150° and 180°;
+    - a single reflection;
+    - Haar starts split by determinant.
