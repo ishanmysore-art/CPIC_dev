@@ -1,0 +1,106 @@
+# Nov 23 milestone: pre-registration
+
+**Committed Mon Nov 16, 2026, before any session beyond the 9 Nov 9 sessions was loaded.** Git history timestamps this file.
+
+How amendments work:
+- Each workstream adds a dated section *before* its main runs.
+- A later change is a new dated amendment that says what changed and why. Earlier text is never edited.
+
+## 0. Global rules
+
+1. **No behavior in representation learning.**
+   - No behavioral variable or label may enter pretraining, read-in adaptation, alignment, consistency losses, or model or hyperparameter selection.
+   - Behavior appears only in readouts: frozen decoders, refit probes, and few-shot decoders.
+   - Inventory audits may read it.
+2. **Inputs.**
+   - No availability-indicator inputs.
+   - Zero-filling is used only inside known, fixed coordinates. Example: an electrode that is silent in a session is exactly 0 after per-session centering.
+3. **Lockbox.**
+   - `session_roles.json`, produced by `lockbox.py` with seed 20261116, assigns 9 Indy sessions on 8 days to the lockbox. The draw is from names and dates only.
+   - The registry refuses to load lockbox sessions unless `CPIC_LOCKBOX_UNLOCKED=1`.
+   - Lockbox sessions are evaluated **once**, Sat Nov 21, with the recipe frozen at Fri Nov 20 23:59.
+   - Lockbox numbers are reported whatever they show.
+4. **Development pool.** The 28 remaining Indy sessions, including the 9 seen on Nov 9. All method choices are made here, using neural-only criteria.
+5. **Primary readout.** For every new experiment it is **frozen-decoder cursor-velocity R²**, averaged over decoder offsets 5/10/15 bins (window 3).
+   - Re-standardized position R² is reported for continuity with Nov 9.
+   - Reason, declared before any new run: on Nov 9, sessions with a shifted cursor workspace (Apr 19, Jun 22) confounded position R² with task-layout change. Velocity is insensitive to workspace offset.
+6. **Units of analysis.**
+   - Cross-session claims use sessions as the unit, with seeds averaged first.
+   - Seeds and block bootstraps give within-session CIs only.
+   - Session-level tests are two-sided: sign counts, exact binomial or sign test, and Wilcoxon signed-rank with 10 or more sessions.
+7. **Protocol.** Inherited from Nov 9 and unchanged:
+   - preprocessing: chronological 70/10/20 split, 30-bin gaps, train-only preprocessing (√, causal 30 s drift removal, per-feature centering);
+   - model: CPIC benchmark config (linear encoder, ydim 32, T 4, β 1e-3, batch 512, lr 1e-3, 10 epochs, DCA init);
+   - three seeds.
+8. **Session-dependent processing.** Within one array, multi-session work uses all channels of the region (fixed coordinates). Each session is centered with its own training-split means. This is labeled "normalization adaptation" and is unlabeled.
+
+## 1. WS1 baselines: does the CPIC objective matter for cross-session transfer?
+
+**Setting.** Nov 9 electrode-space transfer, source `indy_20160627_01`, with every dev-pool target.
+
+**Arms.** Every arm uses the same inputs, splits and readout.
+- Latent-predictive and neural-only: DCA (d=32, T=4), CPC (CPIC with β=0), CEBRA-Time (single-session per target, then neural-only Procrustes).
+- References: raw-electrode linear decoder (no representation), PCA (d=32), and an FA stabilizer (Degenhart et al. 2020: FA d=32, Procrustes on the loadings of stable electrodes).
+- Zero-shot for every arm. Neural-only refinement where it is defined.
+
+**Primary endpoint.** For each baseline b, the per-session paired gap Δ_b is CPIC zero-shot minus b zero-shot, in frozen-decoder velocity R².
+
+**Decision.** "CPIC objective adds to zero-shot transfer over b" requires Δ_b > 0 in at least 75% of dev sessions *and* a two-sided Wilcoxon p < 0.05.
+- If this fails for every reference baseline (raw electrodes, PCA, FA), we report that electrode correspondence, not the objective, carries zero-shot transfer.
+- The refined arm is analyzed the same way as a secondary endpoint.
+
+## 2. WS2 multi-session pretraining: does transfer to unseen sessions improve with the number of pretraining sessions K?
+
+**Model.** CPIC unchanged, trained on K dev sessions pooled in the fixed 96-electrode coordinate system.
+- Every minibatch comes from one session; sessions are interleaved across batches.
+- Windows never cross session or segment boundaries.
+- The frozen decoder is fit on pooled source latents.
+
+**Design.**
+- K ∈ {1, 2, 4, 8, 16}, plus "all" (every dev session except the evaluation set).
+- For each K, 3 seeds × 3 date-stratified random source subsets.
+- Evaluation on a fixed held-out set of 6 dev sessions, chosen by seeded date-stratified draw and recorded in the WS2 amendment before training.
+- Evaluation is once more on the lockbox, for K="all" only.
+
+**Primary endpoint.** Spearman ρ between K and zero-shot frozen-decoder velocity R². R² is averaged over seeds and subsets per (K, evaluation session). The test is a two-sided permutation test over K with evaluation sessions as blocks.
+
+**Supported if:** ρ > 0 with p < 0.05, *and* the K="all" minus K=1 gap is positive in at least 5 of 6 held-out evaluation sessions.
+
+**Secondary:**
+- critic-refined frozen R² vs K;
+- refinement gain vs K (predicted to shrink);
+- the few-shot decoding curve (k labeled target minutes ∈ {0.5, 1, 2, 5, full}) on frozen latents vs raw electrodes and PCA;
+- held-out InfoNCE under the frozen critic on unseen sessions.
+
+**Ablation.** Mixed-session minibatches at K="all". The prediction is that they inflate the training bound without improving transfer.
+
+## 3. WS3 alignment without correspondence: can the frozen critic select the right orientation?
+
+**Setting.**
+- The Nov 9 synthetic two-population Lorenz system.
+- Pseudo-populations at overlaps 0, 0.5 and 1 (3 partitions × 3 seeds).
+- Then sorted-unit representations of dev sessions, where no correspondence is assumed.
+
+**Method.**
+1. Initialize the target read-in as R · PCA_B (the target's own top-32 PCs, unlabeled).
+2. Draw M Haar-random orthogonal R.
+3. Select the start with the highest frozen source critic bound on the target's unlabeled training data (neural-only).
+4. Refine with a rotation-only parametrization, then optionally per-feature gain.
+
+M ∈ {1, 8, 32, 128}.
+
+**Controls:** the same selection with a matched random critic, and random selection (M=1).
+
+**Primary endpoint.** Direct latent R² against simultaneous source latents (pseudo-populations), at overlap 0 and M=128.
+
+**Supported if:** R² ≥ 0.8 in at least 2 of 3 partitions (seed-median) *and* the random-critic selector stays below 0.5 in all partitions.
+- **Secondary:** selection accuracy (whether the chosen start lies within 60° per plane of the oracle rotation), and frozen-decoder velocity R².
+- **Side hypothesis:** Haar-start failures in the Nov 9 basin test come from planes near 180°. Tested with controlled starts at 150°, 165° and 180° in one plane. Supported if recovery falls below 50% at 165–180° and stays at or above 90% at 150°.
+
+## 4. WS4 and WS5
+
+Their sections are added as dated amendments before their main runs:
+- WS4: Perich–Miller masking.
+- WS5: Loco replication, the powered predictor test, and mechanism.
+
+The powered predictor test reuses the Nov 9 hypothesis and decision rule unchanged, with all dev sessions as targets.
