@@ -1069,12 +1069,59 @@ class SeparableCritic(nn.Module):
 
 
 class ConcatCritic(nn.Module):
+    """
+    Score every (x_a, y_b) pair in a batch with one MLP f([x; y]).
+
+    ``forward(x, y)`` returns a [batch, batch] matrix whose entry [a, b] is
+    f([x_a; y_b]), so the diagonal holds the positive (paired) scores.
+
+    Two implementations give the same scores:
+
+    * ``_forward_concat`` (the original): tile x and y to every pair, concatenate
+      them into B*B vectors of size x_dim + y_dim, and run the whole MLP on each.
+    * ``_forward_factorized`` (WS6, the default): the first layer is linear, so
+      W [x; y] + b = W_x x + (W_y y + b). Project the B x's and the B y's once
+      (two B x hidden GEMMs), broadcast-add them into the B x B x hidden
+      pre-activation, and run only the remaining layers on every pair. This skips
+      the B*B x (x_dim + y_dim) tile/concat and its GEMM. It is the same function;
+      results differ from the original only by floating-point summation order.
+
+    Both paths read the same ``self._f`` parameters, so ``state_dict`` keys, saved
+    models and ``reset_parameters``-based re-initialization are unchanged. Set
+    ``ConcatCritic.factorized = False`` to fall back to the original path.
+    See ``experiments/nov23/ws6/DESIGN.md``.
+    """
+
+    # Class attribute (not an instance attribute) so modules pickled before WS6
+    # also pick it up after unpickling.
+    factorized = True
+
     def __init__(self, x_dim, y_dim, hidden_dim, n_layers=1, activation='relu', **extra_kwargs):
         super(ConcatCritic, self).__init__()
         # output is scalar score
         self._f = MLP(x_dim+y_dim, hidden_dim, 1, n_layers, activation)
 
     def forward(self, x, y):
+        if self.factorized:
+            return self._forward_factorized(x, y)
+        return self._forward_concat(x, y)
+
+    def _forward_factorized(self, x, y):
+        first = self._f[0]  # nn.Linear(x_dim + y_dim, hidden): weight is [hidden, x_dim + y_dim]
+        x_dim = x.shape[-1]
+        # In the concat path the pair vector is [x; y] (x first), so the first
+        # x_dim input columns of W act on x and the rest act on y.
+        hx = nn.functional.linear(x, first.weight[:, :x_dim])                 # [B, hidden]
+        hy = nn.functional.linear(y, first.weight[:, x_dim:], first.bias)    # [B, hidden]
+        # h[a, b] = W_x x_a + W_y y_b + bias: the first-layer output for pair (x_a, y_b).
+        h = hx[:, None, :] + hy[None, :, :]                                   # [B, B, hidden]
+        for layer in self._f[1:]:
+            h = layer(h)
+        # Already in the [x index, y index] layout the concat path reaches by transposing.
+        return h.squeeze(-1)
+
+    def _forward_concat(self, x, y):
+        """Original implementation, kept as the parity reference."""
         batch_size = x.shape[0]
         # Tile all possible combinations of x and y
         x_tiled = torch.tile(x[None, :],  (batch_size, 1, 1))
