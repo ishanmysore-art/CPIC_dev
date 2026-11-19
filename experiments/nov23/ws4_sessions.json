@@ -1,0 +1,716 @@
+{
+ "about": "WS4 session list (PREREG WS4 amendment). Perich candidates: every center-out session of subjects C and M in DANDI 000688 v0.250122.1735. expected_included and forecast were computed on 2026-11-18, before any WS4 model was trained, by running cpic.exp_utils.perich.load_perich_session and registry.preprocess (unit, M1, train-split 0.5 Hz) on every candidate over HTTP range reads; only spike times and clock metadata were read. 'ws4_masking.py select' recomputes this on NERSC and refuses to generate commands if the Perich result differs. Indy (dev pool, lockbox excluded) and Loco candidates come from session_roles.json and the same rule is applied by 'select'.",
+ "rule": {
+  "min_units_train_0p5hz": 64,
+  "max_clock_gap_s": 1.0,
+  "max_silent_run_s": 5.0,
+  "representation": "unit",
+  "region": "M1"
+ },
+ "candidates": {
+  "perich": [
+   "sub-C_ses-CO-20131003",
+   "sub-C_ses-CO-20131022",
+   "sub-C_ses-CO-20131023",
+   "sub-C_ses-CO-20131031",
+   "sub-C_ses-CO-20131101",
+   "sub-C_ses-CO-20131203",
+   "sub-C_ses-CO-20131204",
+   "sub-C_ses-CO-20131219",
+   "sub-C_ses-CO-20131220",
+   "sub-C_ses-CO-20150309",
+   "sub-C_ses-CO-20150311",
+   "sub-C_ses-CO-20150312",
+   "sub-C_ses-CO-20150313",
+   "sub-C_ses-CO-20150319",
+   "sub-C_ses-CO-20150629",
+   "sub-C_ses-CO-20150630",
+   "sub-C_ses-CO-20150701",
+   "sub-C_ses-CO-20150703",
+   "sub-C_ses-CO-20150706",
+   "sub-C_ses-CO-20150707",
+   "sub-C_ses-CO-20150708",
+   "sub-C_ses-CO-20150709",
+   "sub-C_ses-CO-20150710",
+   "sub-C_ses-CO-20150713",
+   "sub-C_ses-CO-20150714",
+   "sub-C_ses-CO-20150715",
+   "sub-C_ses-CO-20150716",
+   "sub-C_ses-CO-20151103",
+   "sub-C_ses-CO-20151104",
+   "sub-C_ses-CO-20151106",
+   "sub-C_ses-CO-20151109",
+   "sub-C_ses-CO-20151110",
+   "sub-C_ses-CO-20151112",
+   "sub-C_ses-CO-20151113",
+   "sub-C_ses-CO-20151116",
+   "sub-C_ses-CO-20151117",
+   "sub-C_ses-CO-20151119",
+   "sub-C_ses-CO-20151120",
+   "sub-C_ses-CO-20151201",
+   "sub-C_ses-CO-20160909",
+   "sub-C_ses-CO-20160912",
+   "sub-C_ses-CO-20160914",
+   "sub-C_ses-CO-20160915",
+   "sub-C_ses-CO-20160919",
+   "sub-C_ses-CO-20160921",
+   "sub-C_ses-CO-20160923",
+   "sub-C_ses-CO-20160929",
+   "sub-C_ses-CO-20161005",
+   "sub-C_ses-CO-20161006",
+   "sub-C_ses-CO-20161007",
+   "sub-C_ses-CO-20161011",
+   "sub-C_ses-CO-20161013",
+   "sub-C_ses-CO-20161021",
+   "sub-M_ses-CO-20140203",
+   "sub-M_ses-CO-20140217",
+   "sub-M_ses-CO-20140218",
+   "sub-M_ses-CO-20140303",
+   "sub-M_ses-CO-20140304",
+   "sub-M_ses-CO-20140306",
+   "sub-M_ses-CO-20140307",
+   "sub-M_ses-CO-20140626",
+   "sub-M_ses-CO-20140627",
+   "sub-M_ses-CO-20140929",
+   "sub-M_ses-CO-20141203",
+   "sub-M_ses-CO-20150511",
+   "sub-M_ses-CO-20150512",
+   "sub-M_ses-CO-20150610",
+   "sub-M_ses-CO-20150611",
+   "sub-M_ses-CO-20150612",
+   "sub-M_ses-CO-20150615",
+   "sub-M_ses-CO-20150616",
+   "sub-M_ses-CO-20150617",
+   "sub-M_ses-CO-20150623",
+   "sub-M_ses-CO-20150625",
+   "sub-M_ses-CO-20150626"
+  ]
+ },
+ "expected_included": {
+  "perich": [
+   "sub-C_ses-CO-20131003",
+   "sub-C_ses-CO-20150309",
+   "sub-C_ses-CO-20150311",
+   "sub-C_ses-CO-20150312",
+   "sub-C_ses-CO-20150313",
+   "sub-C_ses-CO-20150319",
+   "sub-C_ses-CO-20150708",
+   "sub-C_ses-CO-20150714",
+   "sub-C_ses-CO-20151109",
+   "sub-C_ses-CO-20151119",
+   "sub-C_ses-CO-20160912",
+   "sub-C_ses-CO-20160914",
+   "sub-C_ses-CO-20160915",
+   "sub-C_ses-CO-20160921",
+   "sub-C_ses-CO-20160923",
+   "sub-C_ses-CO-20160929",
+   "sub-C_ses-CO-20161005",
+   "sub-C_ses-CO-20161007",
+   "sub-C_ses-CO-20161011",
+   "sub-C_ses-CO-20161013",
+   "sub-C_ses-CO-20161021"
+  ]
+ },
+ "forecast": {
+  "sub-C_ses-CO-20131003": {
+   "duration_min": 11.05,
+   "units_nonempty": 71,
+   "units_train_0p5hz": 68,
+   "electrodes_train_0p5hz": 47,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131022": {
+   "duration_min": 10.29,
+   "units_nonempty": 41,
+   "units_train_0p5hz": 40,
+   "electrodes_train_0p5hz": 29,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131023": {
+   "duration_min": 11.94,
+   "units_nonempty": 61,
+   "units_train_0p5hz": 54,
+   "electrodes_train_0p5hz": 39,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131031": {
+   "duration_min": 19.46,
+   "units_nonempty": 49,
+   "units_train_0p5hz": 49,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131101": {
+   "duration_min": 14.78,
+   "units_nonempty": 41,
+   "units_train_0p5hz": 36,
+   "electrodes_train_0p5hz": 25,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131203": {
+   "duration_min": 21.99,
+   "units_nonempty": 48,
+   "units_train_0p5hz": 47,
+   "electrodes_train_0p5hz": 33,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131204": {
+   "duration_min": 10.63,
+   "units_nonempty": 52,
+   "units_train_0p5hz": 44,
+   "electrodes_train_0p5hz": 33,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131219": {
+   "duration_min": 11.85,
+   "units_nonempty": 65,
+   "units_train_0p5hz": 60,
+   "electrodes_train_0p5hz": 41,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20131220": {
+   "duration_min": 12.72,
+   "units_nonempty": 67,
+   "units_train_0p5hz": 61,
+   "electrodes_train_0p5hz": 40,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150309": {
+   "duration_min": 57.73,
+   "units_nonempty": 74,
+   "units_train_0p5hz": 73,
+   "electrodes_train_0p5hz": 49,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150311": {
+   "duration_min": 60.56,
+   "units_nonempty": 88,
+   "units_train_0p5hz": 88,
+   "electrodes_train_0p5hz": 53,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150312": {
+   "duration_min": 57.79,
+   "units_nonempty": 91,
+   "units_train_0p5hz": 91,
+   "electrodes_train_0p5hz": 56,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150313": {
+   "duration_min": 62.38,
+   "units_nonempty": 86,
+   "units_train_0p5hz": 86,
+   "electrodes_train_0p5hz": 51,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150319": {
+   "duration_min": 62.49,
+   "units_nonempty": 72,
+   "units_train_0p5hz": 72,
+   "electrodes_train_0p5hz": 42,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150629": {
+   "duration_min": 20.05,
+   "units_nonempty": 49,
+   "units_train_0p5hz": 49,
+   "electrodes_train_0p5hz": 34,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150630": {
+   "duration_min": 15.13,
+   "units_nonempty": 44,
+   "units_train_0p5hz": 44,
+   "electrodes_train_0p5hz": 30,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150701": {
+   "duration_min": 17.18,
+   "units_nonempty": 49,
+   "units_train_0p5hz": 49,
+   "electrodes_train_0p5hz": 33,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150703": {
+   "duration_min": 16.43,
+   "units_nonempty": 52,
+   "units_train_0p5hz": 52,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150706": {
+   "duration_min": 15.38,
+   "units_nonempty": 46,
+   "units_train_0p5hz": 46,
+   "electrodes_train_0p5hz": 30,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150707": {
+   "duration_min": 15.02,
+   "units_nonempty": 42,
+   "units_train_0p5hz": 42,
+   "electrodes_train_0p5hz": 27,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150708": {
+   "duration_min": 14.46,
+   "units_nonempty": 64,
+   "units_train_0p5hz": 64,
+   "electrodes_train_0p5hz": 39,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150709": {
+   "duration_min": 15.03,
+   "units_nonempty": 61,
+   "units_train_0p5hz": 61,
+   "electrodes_train_0p5hz": 32,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150710": {
+   "duration_min": 15.79,
+   "units_nonempty": 55,
+   "units_train_0p5hz": 54,
+   "electrodes_train_0p5hz": 28,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150713": {
+   "duration_min": 15.22,
+   "units_nonempty": 58,
+   "units_train_0p5hz": 57,
+   "electrodes_train_0p5hz": 34,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150714": {
+   "duration_min": 15.05,
+   "units_nonempty": 66,
+   "units_train_0p5hz": 65,
+   "electrodes_train_0p5hz": 36,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150715": {
+   "duration_min": 14.06,
+   "units_nonempty": 60,
+   "units_train_0p5hz": 59,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20150716": {
+   "duration_min": 13.58,
+   "units_nonempty": 61,
+   "units_train_0p5hz": 60,
+   "electrodes_train_0p5hz": 34,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151103": {
+   "duration_min": 20.02,
+   "units_nonempty": 38,
+   "units_train_0p5hz": 38,
+   "electrodes_train_0p5hz": 25,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-C_ses-CO-20151104": {
+   "duration_min": 27.38,
+   "units_nonempty": 59,
+   "units_train_0p5hz": 59,
+   "electrodes_train_0p5hz": 40,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151106": {
+   "duration_min": 21.63,
+   "units_nonempty": 60,
+   "units_train_0p5hz": 60,
+   "electrodes_train_0p5hz": 39,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151109": {
+   "duration_min": 15.06,
+   "units_nonempty": 65,
+   "units_train_0p5hz": 65,
+   "electrodes_train_0p5hz": 41,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151110": {
+   "duration_min": 14.58,
+   "units_nonempty": 61,
+   "units_train_0p5hz": 61,
+   "electrodes_train_0p5hz": 39,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151112": {
+   "duration_min": 13.6,
+   "units_nonempty": 42,
+   "units_train_0p5hz": 40,
+   "electrodes_train_0p5hz": 31,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151113": {
+   "duration_min": 13.24,
+   "units_nonempty": 53,
+   "units_train_0p5hz": 53,
+   "electrodes_train_0p5hz": 36,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151116": {
+   "duration_min": 13.25,
+   "units_nonempty": 55,
+   "units_train_0p5hz": 54,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151117": {
+   "duration_min": 14.0,
+   "units_nonempty": 58,
+   "units_train_0p5hz": 58,
+   "electrodes_train_0p5hz": 36,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151119": {
+   "duration_min": 15.03,
+   "units_nonempty": 71,
+   "units_train_0p5hz": 65,
+   "electrodes_train_0p5hz": 43,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151120": {
+   "duration_min": 13.41,
+   "units_nonempty": 55,
+   "units_train_0p5hz": 55,
+   "electrodes_train_0p5hz": 36,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20151201": {
+   "duration_min": 14.35,
+   "units_nonempty": 53,
+   "units_train_0p5hz": 51,
+   "electrodes_train_0p5hz": 38,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160909": {
+   "duration_min": 17.53,
+   "units_nonempty": 55,
+   "units_train_0p5hz": 53,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.15
+  },
+  "sub-C_ses-CO-20160912": {
+   "duration_min": 18.85,
+   "units_nonempty": 79,
+   "units_train_0p5hz": 79,
+   "electrodes_train_0p5hz": 45,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160914": {
+   "duration_min": 17.91,
+   "units_nonempty": 95,
+   "units_train_0p5hz": 95,
+   "electrodes_train_0p5hz": 57,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160915": {
+   "duration_min": 16.0,
+   "units_nonempty": 76,
+   "units_train_0p5hz": 76,
+   "electrodes_train_0p5hz": 48,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160919": {
+   "duration_min": 16.08,
+   "units_nonempty": 60,
+   "units_train_0p5hz": 59,
+   "electrodes_train_0p5hz": 40,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160921": {
+   "duration_min": 15.09,
+   "units_nonempty": 74,
+   "units_train_0p5hz": 73,
+   "electrodes_train_0p5hz": 51,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160923": {
+   "duration_min": 15.08,
+   "units_nonempty": 76,
+   "units_train_0p5hz": 73,
+   "electrodes_train_0p5hz": 44,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20160929": {
+   "duration_min": 15.01,
+   "units_nonempty": 74,
+   "units_train_0p5hz": 73,
+   "electrodes_train_0p5hz": 44,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161005": {
+   "duration_min": 14.98,
+   "units_nonempty": 82,
+   "units_train_0p5hz": 80,
+   "electrodes_train_0p5hz": 50,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161006": {
+   "duration_min": 15.05,
+   "units_nonempty": 63,
+   "units_train_0p5hz": 63,
+   "electrodes_train_0p5hz": 35,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161007": {
+   "duration_min": 13.06,
+   "units_nonempty": 70,
+   "units_train_0p5hz": 69,
+   "electrodes_train_0p5hz": 45,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161011": {
+   "duration_min": 15.04,
+   "units_nonempty": 71,
+   "units_train_0p5hz": 70,
+   "electrodes_train_0p5hz": 34,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161013": {
+   "duration_min": 17.23,
+   "units_nonempty": 87,
+   "units_train_0p5hz": 87,
+   "electrodes_train_0p5hz": 49,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-C_ses-CO-20161021": {
+   "duration_min": 20.36,
+   "units_nonempty": 84,
+   "units_train_0p5hz": 84,
+   "electrodes_train_0p5hz": 50,
+   "max_units_per_electrode": 5,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140203": {
+   "duration_min": 22.82,
+   "units_nonempty": 34,
+   "units_train_0p5hz": 34,
+   "electrodes_train_0p5hz": 27,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20140217": {
+   "duration_min": 21.41,
+   "units_nonempty": 44,
+   "units_train_0p5hz": 44,
+   "electrodes_train_0p5hz": 33,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140218": {
+   "duration_min": 20.66,
+   "units_nonempty": 38,
+   "units_train_0p5hz": 38,
+   "electrodes_train_0p5hz": 31,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140303": {
+   "duration_min": 17.56,
+   "units_nonempty": 52,
+   "units_train_0p5hz": 52,
+   "electrodes_train_0p5hz": 40,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140304": {
+   "duration_min": 21.87,
+   "units_nonempty": 39,
+   "units_train_0p5hz": 39,
+   "electrodes_train_0p5hz": 30,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140306": {
+   "duration_min": 20.96,
+   "units_nonempty": 43,
+   "units_train_0p5hz": 43,
+   "electrodes_train_0p5hz": 31,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140307": {
+   "duration_min": 19.9,
+   "units_nonempty": 26,
+   "units_train_0p5hz": 26,
+   "electrodes_train_0p5hz": 21,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20140626": {
+   "duration_min": 84.54,
+   "units_nonempty": 26,
+   "units_train_0p5hz": 26,
+   "electrodes_train_0p5hz": 20,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20140627": {
+   "duration_min": 86.91,
+   "units_nonempty": 25,
+   "units_train_0p5hz": 25,
+   "electrodes_train_0p5hz": 19,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.0
+  },
+  "sub-M_ses-CO-20140929": {
+   "duration_min": 73.33,
+   "units_nonempty": 21,
+   "units_train_0p5hz": 21,
+   "electrodes_train_0p5hz": 14,
+   "max_units_per_electrode": 4,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20141203": {
+   "duration_min": 27.51,
+   "units_nonempty": 10,
+   "units_train_0p5hz": 10,
+   "electrodes_train_0p5hz": 8,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150511": {
+   "duration_min": 75.1,
+   "units_nonempty": 24,
+   "units_train_0p5hz": 24,
+   "electrodes_train_0p5hz": 17,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.1
+  },
+  "sub-M_ses-CO-20150512": {
+   "duration_min": 106.34,
+   "units_nonempty": 30,
+   "units_train_0p5hz": 30,
+   "electrodes_train_0p5hz": 22,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 599.25
+  },
+  "sub-M_ses-CO-20150610": {
+   "duration_min": 15.89,
+   "units_nonempty": 18,
+   "units_train_0p5hz": 18,
+   "electrodes_train_0p5hz": 13,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150611": {
+   "duration_min": 18.24,
+   "units_nonempty": 16,
+   "units_train_0p5hz": 16,
+   "electrodes_train_0p5hz": 12,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.1
+  },
+  "sub-M_ses-CO-20150612": {
+   "duration_min": 19.8,
+   "units_nonempty": 15,
+   "units_train_0p5hz": 15,
+   "electrodes_train_0p5hz": 12,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150615": {
+   "duration_min": 19.43,
+   "units_nonempty": 17,
+   "units_train_0p5hz": 17,
+   "electrodes_train_0p5hz": 13,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150616": {
+   "duration_min": 17.92,
+   "units_nonempty": 17,
+   "units_train_0p5hz": 17,
+   "electrodes_train_0p5hz": 12,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150617": {
+   "duration_min": 20.02,
+   "units_nonempty": 17,
+   "units_train_0p5hz": 17,
+   "electrodes_train_0p5hz": 12,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150623": {
+   "duration_min": 15.55,
+   "units_nonempty": 20,
+   "units_train_0p5hz": 20,
+   "electrodes_train_0p5hz": 15,
+   "max_units_per_electrode": 2,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150625": {
+   "duration_min": 17.33,
+   "units_nonempty": 27,
+   "units_train_0p5hz": 27,
+   "electrodes_train_0p5hz": 19,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.05
+  },
+  "sub-M_ses-CO-20150626": {
+   "duration_min": 15.06,
+   "units_nonempty": 22,
+   "units_train_0p5hz": 22,
+   "electrodes_train_0p5hz": 16,
+   "max_units_per_electrode": 3,
+   "longest_silent_run_s": 0.05
+  }
+ }
+}

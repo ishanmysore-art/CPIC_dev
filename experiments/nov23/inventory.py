@@ -5,13 +5,16 @@ For each session (electrode and unit representations, region M1 unless --region)
     duration, bins, channels in region, active electrodes (train rate >= 0.5 Hz),
     sorted units (non-empty, and >= 0.5 Hz on train), rate percentiles,
     cursor workspace statistics on the TRAIN split (audit only: flags task-layout shifts
-    like Nov 9's Apr 19 / Jun 22 sessions), finger_pos dimensionality, channel prefixes.
+    like Nov 9's Apr 19 / Jun 22 sessions), finger_pos dimensionality, channel prefixes,
+    electrodes carrying the kept units, and the loader's recording bookkeeping (Perich:
+    behavior-clock gaps, longest all-silent run, trial count and trial coverage).
 
 Behavior is read here only to audit conventions; nothing here trains a model. Building the
 inventory also fills the registry cache for both representations.
 
     PYTHONPATH=src python experiments/nov23/inventory.py --sessions indy_20160627_01 --out results/nov23/inventory
     PYTHONPATH=src python experiments/nov23/inventory.py --all sabes --out results/nov23/inventory
+    PYTHONPATH=src python experiments/nov23/inventory.py --all perich --out results/nov23/inventory
     PYTHONPATH=src python experiments/nov23/inventory.py --summarize results/nov23/inventory
 """
 
@@ -49,7 +52,9 @@ def inventory(name, region="M1"):
                        "rate_hz": percentiles(elec["train_rate_hz"])},
         "units": {"n_nonempty_columns": int(len(unit_rates)),
                   "n_kept_train_0p5hz": int(unit["X"]["train"].shape[1]),
+                  "n_electrodes_kept_units": int(len(np.unique(unit["columns"]["channel"]))),
                   "rate_hz": percentiles(unit_rates)},
+        "recording": unit.get("raw_info", {}),
         "splits": elec["splits"].as_dict(),
         "behavior_audit": None if cursor is None else {
             "cursor_train_mean": cursor.mean(axis=0), "cursor_train_std": cursor.std(axis=0),

@@ -174,3 +174,126 @@ Nothing in §2's primary endpoint or decision rule changes. This amendment fixes
    - **Neural metric:** held-out InfoNCE of the target test split under the frozen pooled critic.
 8. **Seeds.** 3 seeds × 3 subsets per K (1 subset for K = "all"). Seeds are averaged first, then subsets, per (K, evaluation session).
 9. **Threshold restated for the actual draw.** The draw gave 7 evaluation sessions on 6 days: `indy_20160407_02`, `indy_20160627_01`, `indy_20160930_02`, `indy_20160930_05`, `indy_20161014_04`, `indy_20161206_02` and `indy_20170123_02`. §2's "positive in at least 5 of 6" (83%) therefore becomes **positive in at least 6 of 7**. The Spearman/permutation criterion is unchanged.
+
+## Amendment, Wed Nov 18, 2026: WS4 within-session masking (before any WS4 main run)
+
+This fills §4's placeholder for WS4. Rationale and alternatives: `experiments/nov23/ws4/DESIGN.md`. Code: `experiments/nov23/ws4_masking.py`, `src/cpic/exp_utils/perich.py`.
+
+**What has been run before this amendment.**
+- Loader inspection on three downloaded Perich files (C 2013-10-22, M 2015-06-12, T 2013-08-19).
+- Neural-only unit counts for every C and M center-out session (HTTP range reads of spike times and clock metadata).
+- CPU code smoke runs of `ws4_masking.py` on `sub-C_ses-CO-20131022`. That session is excluded by the rule below (40 units), and the runs had no DCA init.
+
+Nothing below was chosen from a masking result.
+
+**Question.** Does zero-fill dropout training improve the robustness of CPIC's latent coordinates to *within-session* missing units, read out by a frozen decoder?
+
+### 1. Sessions
+
+Rule (neural-only, applied identically to every dataset):
+- at least **64 = 2 × ydim** sorted M1 units passing the train-split 0.5 Hz filter;
+- no behavior-clock jump longer than 1 s;
+- where the loader reports it, no stretch longer than 5 s without any spike.
+
+| Dataset | Candidates | Expected included |
+|---|---|---|
+| **Perich–Miller** (DANDI 000688 v0.250122.1735) | Every center-out session of subjects C and M (75 sessions) | The 21 C sessions in `experiments/nov23/ws4_sessions.json` → `expected_included`. No M session has ≥ 64 M1 units (max 52); T and J have ≤ 38 |
+| Indy | The 28 dev sessions | All |
+| Loco | The 10 Loco sessions in `session_roles.json` | All (103–181 units) |
+
+- Perich is the **primary dataset**.
+- Lockbox sessions are never candidates.
+- `ws4_masking.py select` recomputes the rule on NERSC. A run whose session fails the rule writes no record.
+
+### 2. Representation
+
+- Sorted M1 units, `PrepConfig(representation="unit", fixed_coordinates=False)`.
+- Continuous 50 ms bins over the whole recording; trials are never used to choose bins.
+- The §0.7 split and train-only preprocessing (√, causal 30 s drift removal, per-column centering), with the train-split 0.5 Hz unit filter.
+- A zero-filled unit therefore sits at its own training mean.
+
+### 3. Model
+
+The §0.7 CPIC benchmark recipe, unchanged:
+- linear encoder, ydim 32, T 4, β 1e-3, batch 512, lr 1e-3, 10 epochs;
+- DCA initialization on the clean train split;
+- original critic;
+- seeds 0, 1, 2.
+
+### 4. Training arms
+
+Every arm uses the same seed-matched initialization, batch order and latent noise; only the masks differ.
+
+| Arm | Dropout |
+|---|---|
+| `none` | No dropout |
+| `iid` | Per minibatch, p ~ U(0, 0.5); each unit zeroed independently with probability p |
+| `grouped` | Per minibatch, p ~ U(0, 0.5); each electrode zeroed with probability p, with all its units |
+| `iid_p25` (secondary) | `CPIC.fit(neuron_dropout_p=0.25)` exactly as-is (the monograph setting) |
+| `subset` (ceiling) | No-dropout CPIC retrained on only the units kept by iid evaluation mask 0 at 10/25/50% missing |
+
+The `iid` and `grouped` arms use CPIC's own mechanism:
+- one mask per minibatch, shared by every window, time step, past and future;
+- applied by a forward pre-hook during `fit`, so CPIC.py is unchanged;
+- with p fixed and per-unit groups, it reproduces `neuron_dropout_p` bit for bit (tested).
+
+### 5. Evaluation masks
+
+- **iid:** exactly round(q·N) units.
+- **grouped:** whole electrodes in random order until ≥ round(q·N) units are dropped.
+- q ∈ {0, 10, 25, 50}% for both kinds, plus iid at 75% and 90% for the curve.
+- 5 masks per (kind, q), seeded only by (20261118, kind, q, repeat), so every arm and seed sees the same masks.
+- A mask zero-fills the same units in the train, val and test splits.
+
+### 6. Readouts
+
+Behavior is used only here.
+
+- **Frozen decoder (primary readout).** Decoders fit on the model's unmasked train latents, applied to masked test latents. Cursor velocity (finite difference, as §0.5), window 3, offsets 5/10/15. Re-standardized position is secondary.
+- **Frozen decoder at offset 0 (secondary).** The same frozen decoder fit at offset 0 only.
+  - On the excluded smoke session, raw-unit velocity R² was 0.29 at offset 0 but 0.09 at 5/10/15: on short center-out reaches, predicting 250–750 ms ahead has a low ceiling.
+  - §0.5 binds the primary to 5/10/15, so offset 0 is a secondary, more sensitive readout.
+  - The finite-difference target matched the file's own `cursor_vel` there (0.29 vs 0.28).
+- **Refit probe.** Decoders fit on masked train latents, scored on masked test latents.
+- **Held-out bound.** InfoNCE on masked test data under the model's own critic.
+- **Latent change.** Mean shift, rms displacement and variance ratio of masked vs clean test latents.
+
+### 7. Redundancy curve (descriptive)
+
+Bound and velocity R² against the number of kept units, for:
+- every arm under iid masks at 0–90% missing;
+- the retrained `subset` ceiling at 10/25/50%.
+
+### 8. Primary endpoint and decision rule
+
+Per session:
+- Δ = frozen-decoder velocity R² of `iid` minus `none`, at 25% iid missing;
+- averaged over the 5 masks, then the 3 seeds.
+
+**Supported on a dataset if** Δ > 0 in ≥ 75% of its sessions **and** a two-sided Wilcoxon signed-rank p < 0.05.
+- This is the same form as §1; Wilcoxon is used only with ≥ 10 sessions (§0.6).
+- With fewer sessions, the sign test is reported and the verdict is "n/a".
+- The headline is the **Perich** verdict. Indy and Loco are evaluated with the same rule and reported as the three-way comparison, not pooled.
+
+### 9. Secondary endpoints
+
+Same rule, labeled secondary. Each is a per-session Δ:
+
+| Δ | Readout | Masks |
+|---|---|---|
+| `grouped` − `none` | Frozen velocity | 25% grouped |
+| `grouped` − `iid` | Frozen velocity | 25% grouped |
+| `iid` − `none` | Velocity (clean cost) | 0% |
+| `iid` − `none` | Frozen velocity | 10% iid |
+| `iid` − `none` | Frozen velocity | 50% iid |
+| `iid` − `none` | Refit velocity | 25% iid |
+| `iid` − `none` | Held-out bound | 25% iid |
+| `iid` − `none` | Frozen position | 25% iid |
+| `iid` − `none` | Frozen velocity at offset 0 | 25% iid |
+| `iid_p25` − `iid` | Frozen velocity | 25% iid |
+
+Descriptive only: the robustness-gap decomposition at 25% iid. The information lost is clean minus `subset`; the robustness gap is `subset` minus masked.
+
+### 10. Deviations from the WS4 brief
+
+Only monkey C enters from Perich, by the rule in item 1, instead of "two subjects". Two subjects with M1 populations large enough for the unchanged ydim 32 do not exist in this dataset. DESIGN.md §4 lists the alternatives and why each was rejected.
