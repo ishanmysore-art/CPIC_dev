@@ -228,8 +228,10 @@ def session_date(name):
 
 def rate_correlation(rates_dir, source, target):
     """Pearson correlation of training-split electrode rates on the source's kept electrodes."""
+    if rates_dir is None:
+        return None
     paths = [Path(rates_dir) / f"electrode_rates_{s}.json" for s in (source, target)]
-    if rates_dir is None or not all(p.exists() for p in paths):
+    if not all(p.exists() for p in paths):
         return None
     a, b = (json.loads(p.read_text()) for p in paths)
     if a["chan_names"] != b["chan_names"]:
@@ -239,30 +241,40 @@ def rate_correlation(rates_dir, source, target):
     return float(np.corrcoef(ra[keep], rb[keep])[0, 1])
 
 
-def cross_session_table(runs, rates_dir=None):
-    """One row per target session (plain source only), seed means of every quantity."""
-    plain = [r for r in runs if r.get("source_dropout", 0.0) == 0.0]
+def cross_session_table(runs, rates_dir=None, metric=PRIMARY, source=None, targets=None):
+    """
+    One row per target session (plain source only), seed means of every quantity.
+
+    Defaults reproduce the Nov 9 table. ``metric`` picks the frozen-decoder / refit readout
+    ("position_restandardized", "velocity", "position_raw"); ``source`` and ``targets`` restrict
+    the runs to one source session and a set of target sessions (WS5: any Indy or Loco pair).
+    """
+    plain = [r for r in runs if r.get("source_dropout", 0.0) == 0.0
+             and (source is None or r["source_session"] == source)
+             and (targets is None or r["target_session"] in set(targets))]
     rows = []
     for target in sorted({r["target_session"] for r in plain}):
         group = [r for r in plain if r["target_session"] == target]
-        source = group[0]["source_session"]
+        if len({r["source_session"] for r in group}) > 1:
+            raise ValueError(f"{target} has runs from several sources; pass source=...")
+        source_name = group[0]["source_session"]
 
         def mean(arm, fn):
             return float(np.mean([fn(r["arms"][arm]) for r in group]))
-        frozen = lambda a: a["frozen_source_decoder"][PRIMARY]["r2_mean"]
+        frozen = lambda a: a["frozen_source_decoder"][metric]["r2_mean"]
         rows.append({
             "target": target, "n_seeds": len(group),
-            "days_apart": (session_date(target) - session_date(source)).days,
+            "days_apart": (session_date(target) - session_date(source_name)).days,
             "target_duration_min": group[0]["behavior_conventions"]["target"]["duration_s"] / 60,
             "silent_electrodes": group[0]["n_electrodes"]["silent_in_target_train"],
             "critic_bound_zero_shot": mean("zero_shot_target_norm",
                                            lambda a: a["bound_source_critic_test_mean_latent"]),
-            "rate_correlation": rate_correlation(rates_dir, source, target),
+            "rate_correlation": rate_correlation(rates_dir, source_name, target),
             "zero_shot_r2": mean("zero_shot_target_norm", frozen),
             "refined_r2": mean("refine_pretrained", frozen),
             "fresh_r2": mean("refine_fresh", frozen),
             "target_only_refit_r2": mean("target_specific_cpic",
-                                         lambda a: a["refit_probe"][PRIMARY]["r2_mean"]),
+                                         lambda a: a["refit_probe"][metric]["r2_mean"]),
         })
     return rows
 
@@ -292,6 +304,9 @@ def predictor_tests(rows):
     Pre-registered (Nov 4): does the zero-shot bound under A's frozen critic predict zero-shot
     frozen-decoder R² across sessions better than neural-only controls (electrode-rate
     correlation, -|days apart|)? Supported if rho > 0, p < 0.05, and |rho| beats both controls.
+
+    ``rows`` may come from any source / target set and readout (``cross_session_table``
+    arguments); the rule itself is the same for every caller (WS5 reuses it unchanged).
     """
     predictors = {"critic_bound_zero_shot": lambda r: r["critic_bound_zero_shot"],
                   "rate_correlation": lambda r: r["rate_correlation"],
