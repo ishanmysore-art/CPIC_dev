@@ -8,6 +8,7 @@ import tqdm
 from .models import StructuredEncoder, StructuredDecoder, CRITICS, BASELINES
 from .mi import estimate_mutual_information
 from .masking_diagnostics import AVAILABILITY_FEATURES, append_features_torch, first_layer_stats
+from .utils.data import make_past_future_loader
 from .utils.helpers import resolve_device, visualize_conv_kernels
 
 
@@ -89,6 +90,14 @@ class CPIC(nn.Module):
         Weight for I_YX term. The default is 0.
     device : str, optional
         Device to use. The default is 'cuda:0'.
+    noise_on_device : bool, optional
+        Draw the encoder's reparameterization noise directly on ``device`` (WS6)
+        instead of on the CPU followed by a copy. Same N(0, 1) distribution, but on
+        CUDA it uses the CUDA generator, so a given seed gives different (equally
+        valid) noise samples, and because the CPU generator is no longer advanced by
+        the noise, the minibatch shuffle order from the second epoch on also
+        differs. Runs with True must be labeled as such. On CPU both settings draw
+        the identical stream. The default is False (legacy RNG path).
     predictive_space : str, optional
         Predictive space, either 'latent' or 'observation'. The default is 'latent'.
     compress_ungated : bool, optional
@@ -159,6 +168,7 @@ class CPIC(nn.Module):
             device='cuda:0',
             predictive_space="latent",
             compress_ungated=False,
+            noise_on_device=False,
             consistency_weight=0.0,
             beta_warmup_epochs=0,
             beta_ramp_epochs=0,
@@ -201,6 +211,7 @@ class CPIC(nn.Module):
         self.T = T
 
         self.device = resolve_device(device)
+        self.noise_on_device = bool(noise_on_device)
 
         # initialize encoder network
         self.encoder_params = encoder_params or {}
@@ -337,6 +348,17 @@ class CPIC(nn.Module):
         return past_loss, future_loss
 
 
+    def _standard_normal_like(self, t):
+        """
+        N(0, 1) noise with ``t``'s shape for the reparameterization trick.
+
+        Legacy path (default): sample on the CPU generator, then copy to the device.
+        ``noise_on_device=True``: sample on ``t``'s device with that device's generator.
+        """
+        if getattr(self, "noise_on_device", False):
+            return torch.randn(t.shape, device=t.device, dtype=t.dtype)
+        return torch.randn(*t.size()).to(self.device)
+
     def forward(self, X_past, X_future, debug=False):
         """
         Forward pass of the CPIC model.
@@ -364,7 +386,7 @@ class CPIC(nn.Module):
 
         encoded_past_mean, encoded_past_vars = self.encoder(X_past)
         encoded_past = encoded_past_mean + torch.sqrt(encoded_past_vars) * \
-                       torch.randn(*encoded_past_mean.size()).to(self.device)
+                       self._standard_normal_like(encoded_past_mean)
         encoded_past_reshaped = encoded_past.reshape(batch_size, -1)
 
         encoded_future_reshaped = None
@@ -382,7 +404,7 @@ class CPIC(nn.Module):
                 )
             encoded_future_mean, encoded_future_vars = self.encoder(X_future)
             encoded_future = encoded_future_mean + torch.sqrt(encoded_future_vars) * \
-                           torch.randn(*encoded_future_mean.size()).to(self.device)
+                           self._standard_normal_like(encoded_future_mean)
             encoded_future_reshaped = encoded_future.reshape(batch_size, -1)
 
         future_reshaped = X_future.reshape(batch_size, -1)
@@ -398,7 +420,7 @@ class CPIC(nn.Module):
             # mean against ungated samples).
             ung_past_mean, ung_past_vars = self.encoder(X_past, bypass_mask=True)
             ung_past = ung_past_mean + torch.sqrt(ung_past_vars) * \
-                       torch.randn(*ung_past_mean.size()).to(self.device)
+                       self._standard_normal_like(ung_past_mean)
             ung_past_reshaped = ung_past.reshape(batch_size, -1)
             I_compress_bound = estimate_mutual_information(
                 self.mi_params['estimator_compress'], X_past, ung_past_reshaped,
@@ -553,7 +575,7 @@ class CPIC(nn.Module):
         # compute future-mean stats when the future is actually encoded (latent space).
         encode_future = self.predictive_space == "latent"
         past_means, future_means = [], []
-        loader = DataLoader(X, batch_size=batch_size, shuffle=False)
+        loader = make_past_future_loader(X, batch_size=batch_size, shuffle=False)
         with torch.no_grad():
             for X_past_batch, X_future_batch in loader:
                 X_past_batch = X_past_batch.to(torch.float).to(self.device)
@@ -657,7 +679,7 @@ class CPIC(nn.Module):
             neuron_dropout_generator = torch.Generator(device=generator_device)
             neuron_dropout_generator.manual_seed(int(neuron_dropout_seed))
 
-        train_loader = DataLoader(X, batch_size=batch_size, shuffle=True)
+        train_loader = make_past_future_loader(X, batch_size=batch_size, shuffle=True)
         infonce_upper_keys = [
             k for k in ("estimator_compress", "estimator_predictive")
             if self.mi_params.get(k) == "infonce_upper"
@@ -1093,7 +1115,7 @@ class SparseCPIC(CPIC):
 
         encoded_past_mean, encoded_past_vars = self.encoder(X_past)
         encoded_past = encoded_past_mean + torch.sqrt(encoded_past_vars) * \
-                torch.randn(*encoded_past_mean.size()).to(self.device)
+                self._standard_normal_like(encoded_past_mean)
         # L1 proximal operator (soft-thresholding): sign(x) * max(|x| - gamma, 0)
         encoded_past_proximal = torch.sign(encoded_past) * torch.clamp(
             torch.abs(encoded_past) - self.gamma, min=0.0
@@ -1106,7 +1128,7 @@ class SparseCPIC(CPIC):
 
         encoded_future_mean, encoded_future_vars = self.encoder(X_future)
         encoded_future = encoded_future_mean + torch.sqrt(encoded_future_vars) * \
-            torch.randn(*encoded_future_mean.size()).to(self.device)
+            self._standard_normal_like(encoded_future_mean)
         # L1 proximal operator (soft-thresholding): sign(x) * max(|x| - gamma, 0)
         encoded_future_proximal = torch.sign(encoded_future) * torch.clamp(
             torch.abs(encoded_future) - self.gamma, min=0.0
@@ -1165,7 +1187,7 @@ class SparseCPIC(CPIC):
             Number of warmup epochs before decoder loss weight reaches 1.0.
             If None, defaults to ``epochs`` (full-run warmup).
         """
-        train_loader = DataLoader(X, batch_size=batch_size, shuffle=True)
+        train_loader = make_past_future_loader(X, batch_size=batch_size, shuffle=True)
         infonce_upper_keys = [
             k for k in ("estimator_compress", "estimator_predictive")
             if self.mi_params.get(k) == "infonce_upper"
