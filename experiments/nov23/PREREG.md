@@ -174,3 +174,35 @@ Nothing in §2's primary endpoint or decision rule changes. This amendment fixes
    - **Neural metric:** held-out InfoNCE of the target test split under the frozen pooled critic.
 8. **Seeds.** 3 seeds × 3 subsets per K (1 subset for K = "all"). Seeds are averaged first, then subsets, per (K, evaluation session).
 9. **Threshold restated for the actual draw.** The draw gave 7 evaluation sessions on 6 days: `indy_20160407_02`, `indy_20160627_01`, `indy_20160930_02`, `indy_20160930_05`, `indy_20161014_04`, `indy_20161206_02` and `indy_20170123_02`. §2's "positive in at least 5 of 6" (83%) therefore becomes **positive in at least 6 of 7**. The Spearman/permutation criterion is unchanged.
+
+## Amendment (2), Wed Nov 18, 2026: WS2 implementation details (before any WS2 run)
+
+Nothing in §2's endpoint, thresholds, arms or sessions changes, and nothing in the first Nov 18 amendment changes. This amendment fixes details that both leave open. Rationale: `experiments/nov23/ws2/DESIGN.md`.
+
+1. **The ρ statistic.**
+   - The primary ρ is the mean over the 7 evaluation sessions of the within-session Spearman ρ between K and zero-shot velocity R² (cells as in item 8 of the first amendment; K = "all" coded as 21).
+   - Null: K labels permuted independently within each session, 20,000 draws, two-sided.
+   - The pooled ρ over all 42 cells is reported under the same null but is not used for the decision.
+   - No verdict is issued until every (K, evaluation session) cell has data.
+2. **Single-session batches.**
+   - Each epoch, each session's windows are shuffled and cut into full batches of 512. The remainder of fewer than 512 windows is skipped for that epoch.
+   - The order of all batches is then shuffled (seeded).
+   - The mixed-batch ablation shuffles all pooled windows together and cuts full batches.
+   - Every K, including K = 1, uses this one training function (`cpic.multisession.fit_pooled`).
+3. **Schedule.**
+   - As `CPIC.fit`: with DCA initialization, only the critic trains for epochs e < epochs/4 (epochs 0–2), then all parameters train with a fresh Adam.
+   - Under `max_steps`, the critic-only phase is the same fraction (30%) of the steps.
+4. **Step-matched control.**
+   - One run per (K = 1 subset, seed): K = "all" trained for exactly the step count of that K = 1 run, 10 × floor((n_train − 8)/512).
+   - Averaged like K = 1 (seeds, then matched subsets).
+5. **Frozen decoder.**
+   - Ordinary least squares on pooled source train latents.
+   - Lag and offset designs are built per session and stacked, so nothing pairs across sessions.
+6. **Few-shot.**
+   - The same OLS decoder (no regularization, nothing tuned) on frozen zero-shot latents, on all 96 electrodes, and on PCA (d = 32) fit on the target's whole unlabeled train split.
+   - Velocity is computed from the labeled window's positions. Position is standardized with the labeled window's statistics.
+   - A k with more bins than the train split is recorded as unavailable.
+7. **Neural metric.**
+   - The primary neural metric is the mean-latent InfoNCE of the target test split under the frozen pooled critic: seeded batches of 512, with the remainder dropped.
+   - The sampled-latent bound is recorded alongside.
+   - Added diagnostic: the frozen critic's held-out bound on source test windows with single-session vs mixed batches.
