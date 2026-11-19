@@ -218,3 +218,180 @@ def population_partitions(n_units, overlap, rng):
     only_1 = order[n_shared:size]
     only_2 = order[size:2 * size - n_shared]
     return np.sort(np.concatenate([shared, only_1])), np.sort(np.concatenate([shared, only_2]))
+
+
+# --------------------------------------------------------------------------------------------
+# WS2: one CPIC trained on K sessions pooled in fixed electrode coordinates
+# --------------------------------------------------------------------------------------------
+
+def session_window_counts(X_list, T):
+    """
+    Number of (past, future) windows in each session, as ``PastFutureDataset`` counts them:
+    a session of n bins has n - 2T windows, starting at bins 0 .. n - 2T - 1.
+    """
+    return [int(len(X) - 2 * T) for X in X_list]
+
+
+def steps_per_epoch(n_windows, batch_size, mixed_batches=False):
+    """
+    Optimizer steps in one pass over the pooled windows.
+
+    Single-session batches: each session contributes floor(n_s / batch_size) full batches;
+    its remainder (< batch_size windows) is left out of that epoch. Mixed batches: the pool
+    is cut into floor(sum_s n_s / batch_size) full batches.
+    """
+    if mixed_batches:
+        return int(sum(n_windows) // batch_size)
+    return int(sum(n // batch_size for n in n_windows))
+
+
+def pooled_epoch_batches(n_windows, batch_size, rng, mixed_batches=False):
+    """
+    One epoch of minibatches over K sessions, as a list of int arrays of shape (batch_size, 2)
+    whose rows are (session index, window start within that session).
+
+    Single-session mode (the WS2 design, ``mixed_batches=False``):
+        1. shuffle each session's windows and cut them into full batches (the < batch_size
+           remainder is dropped for this epoch; a new shuffle next epoch drops different ones);
+        2. shuffle the ORDER of all batches, so sessions are interleaved in a seeded random
+           order and each session is visited in proportion to its length.
+        Every batch therefore holds windows of exactly one session.
+
+    Mixed mode (the ablation, ``mixed_batches=True``): shuffle all pooled windows together and
+    cut them into full batches, so a batch holds windows from many sessions.
+
+    Why it matters: the InfoNCE bound scores each positive (past, future) pair against the
+    other futures IN THE SAME BATCH. If a batch mixes sessions, many negatives come from other
+    sessions, and they differ from the positive in easy, non-dynamical ways (which electrodes
+    are silent, rate offsets the per-session centering does not fully remove, noise level).
+    The critic can then pick the positive by recognizing "same session" instead of "this future
+    follows this past", which raises the bound without learning dynamics. With single-session
+    batches every negative is from the same session as the positive, so session identity
+    carries no information and the critic has to use the dynamics.
+
+    A window's start w is < n_s, so its 2T bins [w, w + 2T) lie inside session s: windows
+    never cross session boundaries in either mode.
+    """
+    if mixed_batches:
+        pairs = np.concatenate([np.stack([np.full(n, s), np.arange(n)], axis=1)
+                                for s, n in enumerate(n_windows)])
+        order = rng.permutation(len(pairs))
+        n_batches = len(pairs) // batch_size
+        return [pairs[idx] for idx in order[:n_batches * batch_size].reshape(n_batches, batch_size)]
+    batches = []
+    for s, n in enumerate(n_windows):
+        n_batches = n // batch_size
+        starts = rng.permutation(n)[:n_batches * batch_size].reshape(n_batches, batch_size)
+        batches += [np.stack([np.full(batch_size, s), w], axis=1) for w in starts]
+    return [batches[i] for i in rng.permutation(len(batches))]
+
+
+def fit_pooled(X_list, device, seed, cfg=BENCHMARK, use_dca=True, max_steps=None,
+               mixed_batches=False, verbose=False):
+    """
+    The CPIC benchmark recipe on K sessions pooled in shared (fixed electrode) coordinates.
+
+    CPIC.py is unchanged: the model is ``make_cpic`` and every step calls ``model(past, future)``
+    exactly as ``CPIC.fit`` does. Only the data handling differs, so this function has its own
+    loop (like ``fit_readin``). It reproduces ``CPIC.fit``'s schedule:
+        * DCA initialization of the encoder mean weights, here fit on the LIST of session train
+          arrays (DCA computes its covariances per array, so no window spans two sessions);
+        * with that initialization, a critic-only phase (its own Adam) for the first
+          ceil(epochs / 4) of epochs epochs, then all parameters with a fresh Adam;
+        * ``model.beta`` set from ``model._beta_at_epoch`` each epoch (constant in the benchmark).
+
+    Parameters
+    ----------
+    X_list : list of arrays (n_bins_s, n_electrodes)
+        Each session's preprocessed TRAIN split, already in the same fixed electrode columns
+        and centered with its own train means. Neural data only: no behavior goes in.
+    max_steps : int, optional
+        Train for exactly this many optimizer steps instead of ``cfg["epochs"]`` epochs
+        (passes continue past the epoch count if needed). Used by the step-matched control.
+        The critic-only phase keeps the same FRACTION of steps as in the epoch schedule.
+    mixed_batches : bool
+        False (default): every minibatch comes from one session (see ``pooled_epoch_batches``
+        for why). True: minibatches mix sessions (the ablation).
+
+    Returns
+    -------
+    model : CPIC
+    info : dict with the step counts, per-session window counts, the critic implementation
+        and a per-epoch history of mean loss / I_compress / I_predictive over training batches.
+    """
+    from .models import ConcatCritic
+
+    T, batch_size, epochs = cfg["T"], cfg["batch_size"], cfg["epochs"]
+    xdims = {X.shape[1] for X in X_list}
+    if len(xdims) != 1:
+        raise ValueError(f"All sessions must share the same columns; got widths {sorted(xdims)}")
+    n_windows = session_window_counts(X_list, T)
+    if not mixed_batches and min(n_windows) < batch_size:
+        raise ValueError(f"Every session needs >= {batch_size} windows for single-session "
+                         f"batches; got {n_windows}")
+    per_epoch = steps_per_epoch(n_windows, batch_size, mixed_batches)
+    if per_epoch == 0:
+        raise ValueError(f"Need at least {batch_size} pooled windows; got {sum(n_windows)}")
+    total_steps = epochs * per_epoch if max_steps is None else int(max_steps)
+    if total_steps <= 0:
+        raise ValueError(f"max_steps must be positive; got {max_steps}")
+
+    seed_everything(seed)
+    init_weights = (DCA_init([np.asarray(X) for X in X_list], T=T, d=cfg["ydim"],
+                             n_init=cfg["n_init_dca"]) if use_dca else None)
+    model = make_cpic(X_list[0].shape[1], device, cfg)
+    if init_weights is not None:
+        model.encoder._mean.weight = torch.nn.Parameter(
+            torch.from_numpy(np.asarray(init_weights).T).to(model.encoder._mean.weight.dtype).to(device))
+    optimizer = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
+    # CPIC.fit: with an initialized encoder, train only the critic for epochs e < epochs / 4.
+    warm_epochs = sum(e < epochs / 4 for e in range(epochs)) if init_weights is not None else 0
+    warmup_steps = int(round(total_steps * warm_epochs / epochs))
+    critic_optimizer = (torch.optim.Adam(list(model.critic.parameters()), lr=cfg["lr"])
+                        if warmup_steps > 0 else None)
+
+    X_all = torch.as_tensor(np.concatenate([np.asarray(X, dtype=np.float32) for X in X_list]),
+                            dtype=torch.float32, device=device)
+    row_offset = np.concatenate([[0], np.cumsum([len(X) for X in X_list])[:-1]]).astype(np.int64)
+    offsets = torch.arange(2 * T, device=device)
+    rng = np.random.default_rng(seed)
+
+    history, step, epoch = [], 0, 0
+    model.train()
+    while step < total_steps:
+        model.beta = model._beta_at_epoch(epoch)
+        sums, n = torch.zeros(3, device=device), 0
+        for batch in pooled_epoch_batches(n_windows, batch_size, rng, mixed_batches):
+            if step >= total_steps:
+                break
+            starts = torch.as_tensor(row_offset[batch[:, 0]] + batch[:, 1], device=device)
+            windows = X_all[starts[:, None] + offsets]
+            loss, i_compress, i_predictive = model(windows[:, :T], windows[:, T:])
+            optimizer.zero_grad()
+            if critic_optimizer is not None:
+                critic_optimizer.zero_grad()
+            loss.backward()
+            (critic_optimizer if step < warmup_steps else optimizer).step()
+            sums += torch.stack([loss.detach(), i_compress.detach().reshape(()),
+                                 i_predictive.detach()])
+            n += 1
+            step += 1
+        mean_loss, mean_compress, mean_predictive = (sums / n).tolist()
+        history.append({"epoch": epoch, "steps": n, "loss": mean_loss,
+                        "I_compress": mean_compress, "I_predictive": mean_predictive})
+        if verbose:
+            print(f"pooled epoch {epoch}: {n} steps, loss {mean_loss:.4f}, "
+                  f"I_predictive {mean_predictive:.4f}", flush=True)
+        epoch += 1
+    if not np.isfinite(history[-1]["loss"]):
+        raise RuntimeError("Pooled training produced a non-finite loss")
+
+    info = {
+        "n_sessions": len(X_list), "n_windows": n_windows, "n_bins": [int(len(X)) for X in X_list],
+        "batch_size": int(batch_size), "steps_per_epoch": per_epoch, "total_steps": step,
+        "max_steps": None if max_steps is None else int(max_steps), "epochs_run": epoch,
+        "critic_warmup_steps": warmup_steps, "mixed_batches": bool(mixed_batches),
+        "dca_init": init_weights is not None, "factorized_critic": bool(ConcatCritic.factorized),
+        "final_train_I_predictive": history[-1]["I_predictive"], "history": history,
+    }
+    return model, info
