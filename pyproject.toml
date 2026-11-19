@@ -48,6 +48,11 @@ cebra = [
 video = [
   "opencv-python-headless>=4.8",
 ]
+# WS4: pynwb writes the synthetic NWB test file and is handy for inspecting DANDI 000688.
+# The Perich loader itself (cpic.exp_utils.perich) reads NWB with h5py and does not need it.
+nwb = [
+  "pynwb>=2.8",
+]
 dev = [
   "pytest",
 ]

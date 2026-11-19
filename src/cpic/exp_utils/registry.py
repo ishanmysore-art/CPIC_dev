@@ -14,8 +14,9 @@ Locations (environment variables, each optional)
     CPIC_PERICH_DIR  default <repo>/data/dandi/000688  (NERSC: $SCRATCH/cpic-data/dandi/000688)
     CPIC_CACHE_DIR   default <repo>/.cpic_cache        (NERSC: $SCRATCH/cpic-cache)
 
-Cache key = sha256 of (registry version, session name, source file size, PrepConfig). Change
-any preprocessing choice and the key changes; bump CACHE_VERSION when loader code changes.
+Cache key = sha256 of (registry version, session name, source file size, PrepConfig), plus the
+Perich loader version for Perich sessions. Change any preprocessing choice and the key changes;
+bump CACHE_VERSION when shared loader code changes (PERICH_LOADER_VERSION for the NWB reader).
 Behavior arrays are cached alongside but never used by preprocessing.
 """
 
@@ -30,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from cpic.exp_utils.data_util import load_sabes_session
+from cpic.exp_utils.perich import PERICH_LOADER_VERSION, load_perich_session
 from cpic.exp_utils.sessions import SessionPreprocessor, chronological_splits, prepare_session
 
 CACHE_VERSION = 1
@@ -37,6 +39,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SABES_RE = re.compile(r"^(indy|loco)_(\d{8})_(\d{2})$")
 PERICH_RE = re.compile(r"^sub-([A-Z])_ses-([A-Z]+)-(\d{8})$")
 KINEMATIC_KEYS = ("cursor_pos", "target_pos", "finger_pos")
+# Loader bookkeeping kept with the cached session (audit only; never used by preprocessing).
+RAW_INFO_KEYS = ("n_spikes_outside", "n_spike_rows", "clock_gaps_s", "longest_silent_run_s",
+                 "n_units_region", "electrode_location", "n_trials", "trial_cover_fraction")
 
 
 @dataclass(frozen=True)
@@ -144,7 +149,8 @@ def load_raw(name, cfg):
     if info.dataset == "sabes":
         return load_sabes_session(str(path), bin_width_s=cfg.bin_width_s, region=cfg.region,
                                   representation=cfg.representation)
-    raise NotImplementedError("Perich-Miller loading is added by workstream WS4 (load_perich_session)")
+    return load_perich_session(str(path), bin_width_s=cfg.bin_width_s, region=cfg.region,
+                               representation=cfg.representation)
 
 
 def preprocess(raw, cfg):
@@ -162,6 +168,8 @@ def cache_key(name, cfg):
     path = session_path(name)
     payload = {"version": CACHE_VERSION, "name": name, "size": path.stat().st_size if path.exists() else None,
                "cfg": cfg.key_dict()}
+    if parse_session_name(name).dataset == "perich":  # Sabes keys (and caches) stay unchanged
+        payload["perich_loader"] = PERICH_LOADER_VERSION
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -177,6 +185,7 @@ def _save(path, session):
                                     "n_bins", "chan_names", "cfg")}
     meta["splits"] = session["splits"].as_dict()
     meta["preprocessor"] = {k: v for k, v in session["preprocessor"].items() if k not in ("keep", "mean")}
+    meta["raw_info"] = session.get("raw_info", {})
     # A per-process temp name + atomic rename: concurrent jobs filling the same cache entry
     # each write their own file, and whichever rename lands last leaves an identical result.
     tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")
@@ -195,6 +204,7 @@ def _load(path):
         session["columns"] = {"channel": z["col_channel"], "unit": z["col_unit"]}
         session["preprocessor"] = {**meta["preprocessor"], "keep": z["keep"], "mean": z["mean"]}
         session["train_rate_hz"] = z["train_rate_hz"]
+        session["raw_info"] = meta.get("raw_info", {})  # absent in caches written before WS4
         s = meta["splits"]
         session["splits"] = chronological_splits(meta["n_bins"], fractions=tuple(meta["cfg"]["fractions"]),
                                                  gap=s["gap"])
@@ -221,11 +231,22 @@ def lockbox_guard(name):
                            f"evaluation with CPIC_LOCKBOX_UNLOCKED=1")
 
 
+def to_plain(obj):
+    """numpy scalars / arrays -> JSON-serializable Python values (for the cache metadata)."""
+    if isinstance(obj, dict):
+        return {k: to_plain(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, np.ndarray)):
+        return [to_plain(v) for v in obj]
+    if isinstance(obj, np.generic):
+        return obj.item()
+    return obj
+
+
 def get_session(name, cfg=PrepConfig(), use_cache=True):
     """
     Preprocessed session: {"X": {split: float32 (n, d)}, "Y": {split: {kinematic: raw array}},
     "columns": {"channel", "unit"}, "chan_names", "splits", "preprocessor", "train_rate_hz",
-    "name", "dataset", "subject", "date", "task", "duration_s", "n_bins", "cfg"}.
+    "name", "dataset", "subject", "date", "task", "duration_s", "n_bins", "cfg", "raw_info"}.
 
     X columns follow ``columns`` order; for the fixed-coordinate electrode representation that
     order is the file's channel order restricted to ``cfg.region``.
@@ -240,7 +261,8 @@ def get_session(name, cfg=PrepConfig(), use_cache=True):
     session.update({"name": name, "dataset": info.dataset, "subject": info.subject,
                     "date": info.date.isoformat(), "task": info.task,
                     "duration_s": float(raw["duration_s"]), "n_bins": int(len(raw["counts"])),
-                    "chan_names": list(raw["chan_names"]), "cfg": cfg.key_dict()})
+                    "chan_names": list(raw["chan_names"]), "cfg": cfg.key_dict(),
+                    "raw_info": to_plain({k: raw[k] for k in RAW_INFO_KEYS if k in raw})})
     if use_cache:
         path.parent.mkdir(parents=True, exist_ok=True)
         _save(path, session)

@@ -1,0 +1,83 @@
+{
+ "name": "sub-C_ses-CO-20131022",
+ "dataset": "perich",
+ "subject": "C",
+ "date": "2013-10-22",
+ "task": "CO",
+ "duration_s": 617.27,
+ "n_bins": 12345,
+ "region": "M1",
+ "channel_prefixes": {
+  "M1": 96
+ },
+ "electrodes": {
+  "n_region": 96,
+  "active_train_0p5hz": 29,
+  "silent_train": 66,
+  "rate_hz": {
+   "p5": 0.0,
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 1.2193278288173042,
+   "p95": 24.94069077799744
+  }
+ },
+ "units": {
+  "n_nonempty_columns": 41,
+  "n_kept_train_0p5hz": 40,
+  "n_electrodes_kept_units": 29,
+  "rate_hz": {
+   "p5": 0.6163507384579602,
+   "p25": 1.3141062914292359,
+   "p50": 3.1236190254680776,
+   "p75": 13.966740318641701,
+   "p95": 23.772531689731363
+  }
+ },
+ "recording": {
+  "n_spikes_outside": 39,
+  "n_spike_rows": 41,
+  "clock_gaps_s": [],
+  "longest_silent_run_s": 0.0,
+  "n_units_region": 41,
+  "electrode_location": [
+   "Primary Motor Cortex"
+  ],
+  "n_trials": 182,
+  "trial_cover_fraction": 0.8677855719539275
+ },
+ "splits": {
+  "train": [
+   0,
+   8599
+  ],
+  "val": [
+   8629,
+   9857
+  ],
+  "test": [
+   9887,
+   12345
+  ],
+  "gap": 30
+ },
+ "behavior_audit": {
+  "cursor_train_mean": [
+   0.7970969061249784,
+   0.4324830968727679
+  ],
+  "cursor_train_std": [
+   3.6424177483412272,
+   3.4207844132127345
+  ],
+  "cursor_train_min": [
+   -8.152772370865302,
+   -7.961276785776711
+  ],
+  "cursor_train_max": [
+   9.113114773695706,
+   9.097616259958281
+  ],
+  "finger_pos_dims": null
+ }
+}
