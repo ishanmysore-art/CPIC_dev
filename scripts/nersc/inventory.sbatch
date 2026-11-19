@@ -3,7 +3,7 @@
 #SBATCH --constraint=gpu
 #SBATCH --qos=shared
 #SBATCH --gpus=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=32
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --time=01:00:00
