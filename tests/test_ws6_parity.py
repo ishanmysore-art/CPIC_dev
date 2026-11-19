@@ -33,10 +33,10 @@ TINY = dict(BENCHMARK, ydim=4, T=3, hidden_dim=32, batch_size=64, lr=1e-3)
 
 @contextlib.contextmanager
 def legacy_paths(critic=True, batches=True):
-    """Temporarily select the original (pre-WS6) critic and/or minibatch code paths."""
+    """Explicitly select the original (True) or WS6 (False) critic and minibatch code paths."""
     old = ConcatCritic.factorized, data_mod.VECTORIZED_BATCHES
-    ConcatCritic.factorized = not critic and old[0]
-    data_mod.VECTORIZED_BATCHES = not batches and old[1]
+    ConcatCritic.factorized = not critic
+    data_mod.VECTORIZED_BATCHES = not batches
     try:
         yield
     finally:
@@ -104,11 +104,14 @@ class CriticParityTests(unittest.TestCase):
         assert_close(self, scores[2, 5], direct, "entry [2, 5]")
         self.assertEqual(tuple(scores.shape), (7, 7))
 
-    def test_factorized_is_the_default(self):
-        self.assertTrue(ConcatCritic.factorized)
+    def test_original_critic_is_the_default(self):
+        # Nov 18 decision: over a full 10-epoch run the factorized critic drifts by about a
+        # seed's worth (I_pred 1.919 vs 1.922), so the original path stays the default to
+        # keep every earlier number reproducible; new experiments opt in explicitly.
+        self.assertFalse(ConcatCritic.factorized)
         critic = self._pair(6, 6, 8, 1)
         x, y = torch.randn(5, 6), torch.randn(5, 6)
-        self.assertTrue(torch.equal(critic(x, y), critic._forward_factorized(x, y)))
+        self.assertTrue(torch.equal(critic(x, y), critic._forward_concat(x, y)))
 
     def test_state_dict_keys_and_modules_unchanged(self):
         critic = self._pair(12, 12, 32, 1)

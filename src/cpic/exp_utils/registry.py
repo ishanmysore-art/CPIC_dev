@@ -177,9 +177,11 @@ def _save(path, session):
                                     "n_bins", "chan_names", "cfg")}
     meta["splits"] = session["splits"].as_dict()
     meta["preprocessor"] = {k: v for k, v in session["preprocessor"].items() if k not in ("keep", "mean")}
-    tmp = path.with_suffix(".tmp.npz")
+    # A per-process temp name + atomic rename: concurrent jobs filling the same cache entry
+    # each write their own file, and whichever rename lands last leaves an identical result.
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")
     np.savez(tmp, meta=np.array(json.dumps(meta)), **arrays)
-    tmp.rename(path)
+    os.replace(tmp, path)
 
 
 def _load(path):

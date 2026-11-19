@@ -140,3 +140,37 @@ Nothing in §3's primary endpoint, thresholds or controls changes. This amendmen
     - all planes at 120°, 150° and 180°;
     - a single reflection;
     - Haar starts split by determinant.
+
+## Amendment, Wed Nov 18, 2026: WS2 design details (before any WS2 code or run)
+
+Nothing in §2's primary endpoint or decision rule changes. This amendment fixes the details §2 left open.
+
+1. **Sessions.** `ws2_split.py` (seed 20261118) fixes the evaluation sessions and the source subsets from names only. Its committed output, `ws2_split.json`, is binding.
+   - Six date-stratified evaluation days, with same-day sessions kept together. These sessions are never pretraining sources.
+   - For each K ∈ {1, 2, 4, 8, 16}: 3 date-stratified source subsets drawn from the remaining dev sessions.
+   - K = "all": the whole source pool.
+   - The lockbox is evaluated only for K = "all", on Sat Nov 21.
+2. **Coordinates.**
+   - All 96 M1 electrodes of the array (`PrepConfig(representation="electrode", fixed_coordinates=True)`).
+   - Each session is centered with its own train-split means (normalization adaptation, unlabeled).
+   - Electrodes silent in a session are exactly 0.
+   - Sessions whose channel names differ from the source pool's are excluded and listed. None are expected.
+3. **Training.**
+   - The CPIC benchmark recipe is unchanged.
+   - DCA initialization is fit on the list of source train arrays.
+   - 10 epochs over the pooled source train windows. The step count therefore grows with K, and it is recorded.
+   - Every minibatch is drawn from one session, with sessions visited in a seeded shuffled order.
+   - The WS6 factorized critic is used for **every** WS2 arm and recorded in the config.
+4. **Step-matched control.** K = "all" trained for the same number of optimizer steps as K = 1. This separates data diversity from training length.
+5. **Mixed-batch ablation.** K = "all" with minibatches mixed across sessions. Prediction: a higher training bound without better transfer.
+6. **Frozen decoder.**
+   - Fit on pooled source-train latents, targeting cursor velocity (primary).
+   - Re-standardized position is also fit, each session standardized with its own train statistics.
+   - Window 3, offsets 5/10/15.
+7. **Evaluation arms per evaluation session.**
+   - **Zero-shot:** the frozen model, with the target's own centering.
+   - **Critic-refined:** the Nov 9 Gate 3 refinement (full read-in initialized from the pooled encoder), with the pretrained, random, fresh and time-shuffled controls.
+   - **Few-shot decoding:** k ∈ {0.5, 1, 2, 5 minutes, full train split} of labeled target data taken from the *start* of the target's train split. A linear decoder is fit on frozen zero-shot latents and compared against the same decoder on raw electrodes and on target-fit PCA (d=32). Labels enter only this decoder.
+   - **Neural metric:** held-out InfoNCE of the target test split under the frozen pooled critic.
+8. **Seeds.** 3 seeds × 3 subsets per K (1 subset for K = "all"). Seeds are averaged first, then subsets, per (K, evaluation session).
+9. **Threshold restated for the actual draw.** The draw gave 7 evaluation sessions on 6 days: `indy_20160407_02`, `indy_20160627_01`, `indy_20160930_02`, `indy_20160930_05`, `indy_20161014_04`, `indy_20161206_02` and `indy_20170123_02`. §2's "positive in at least 5 of 6" (83%) therefore becomes **positive in at least 6 of 7**. The Spearman/permutation criterion is unchanged.

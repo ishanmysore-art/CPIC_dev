@@ -188,9 +188,22 @@ Local measurements so far (Apple-silicon CPU, float32; indicative only):
   concat 566 ms vs factorized 321 ms (**1.76x**); max |score difference| 2.0e-7.
 - Full pipeline, legacy code paths, `--skip-dca` (DCA package not installed locally,
   so NOT the legacy config): train 863 s for 10 epochs, eval 12 s, data 2 s;
-  I_pred 1.92192, R² 0.28904 / 0.30335 / 0.25761. The matching WS6 arm had not
-  finished when this was written; compare it with
-  `ws6_benchmark.py --summarize <out dir>`.
+  I_pred 1.92192, R² 0.28904 / 0.30335 / 0.25761.
+- The matching WS6 arm (factorized critic + vectorized batches): train 640 s
+  (**1.35x** end to end), I_pred 1.91917, R² 0.28760 / 0.30498 / 0.26083.
+
+**Decision (Nov 18): the original critic stays the default; the factorized critic is opt-in.**
+The factorized critic is the same function, but its ~2e-7 summation-order differences
+compound over ~2,000 Adam steps into a 0.003-nat / ≤0.003-R² change after 10 epochs. That is
+about one seed's worth of variation, not a bug, but it would break the 5-digit legacy
+reproduction (2.18142) and make old and new numbers non-identical. So:
+
+- `ConcatCritic.factorized = False` by default; every past result reproduces exactly.
+- Vectorized minibatches stay ON by default: they are bit-identical (tested).
+- A new experiment may opt in with `cpic.models.use_factorized_critic()`, but then it must
+  use it for **every arm it compares**, and record `"factorized_critic": true` in its config.
+  Never compare a factorized arm against an original-critic arm.
+- WS1 and WS3 (already written) use the default. WS2, which runs the most compute, opts in.
 
 ## 5. Optional, non-exact: TF32
 

@@ -1079,7 +1079,7 @@ class ConcatCritic(nn.Module):
 
     * ``_forward_concat`` (the original): tile x and y to every pair, concatenate
       them into B*B vectors of size x_dim + y_dim, and run the whole MLP on each.
-    * ``_forward_factorized`` (WS6, the default): the first layer is linear, so
+    * ``_forward_factorized`` (WS6, opt-in): the first layer is linear, so
       W [x; y] + b = W_x x + (W_y y + b). Project the B x's and the B y's once
       (two B x hidden GEMMs), broadcast-add them into the B x B x hidden
       pre-activation, and run only the remaining layers on every pair. This skips
@@ -1087,14 +1087,16 @@ class ConcatCritic(nn.Module):
       results differ from the original only by floating-point summation order.
 
     Both paths read the same ``self._f`` parameters, so ``state_dict`` keys, saved
-    models and ``reset_parameters``-based re-initialization are unchanged. Set
-    ``ConcatCritic.factorized = False`` to fall back to the original path.
+    models and ``reset_parameters``-based re-initialization are unchanged. The original
+    path is the default because a full run's floating-point drift (about one seed's worth)
+    would change past numbers in the 5th digit; set ``ConcatCritic.factorized = True`` (or
+    call ``cpic.models.use_factorized_critic()``) to opt in, and record it in the run config.
     See ``experiments/nov23/ws6/DESIGN.md``.
     """
 
     # Class attribute (not an instance attribute) so modules pickled before WS6
     # also pick it up after unpickling.
-    factorized = True
+    factorized = False
 
     def __init__(self, x_dim, y_dim, hidden_dim, n_layers=1, activation='relu', **extra_kwargs):
         super(ConcatCritic, self).__init__()
@@ -1131,6 +1133,12 @@ class ConcatCritic(nn.Module):
         # Compute scores for each x_i, y_j pair.
         scores = self._f(xy_pairs)
         return torch.transpose(torch.reshape(scores, [batch_size, batch_size]), 1, 0)
+
+
+def use_factorized_critic(enabled=True):
+    """Opt in (or out) of the WS6 factorized ConcatCritic for every critic in this process."""
+    ConcatCritic.factorized = bool(enabled)
+    return ConcatCritic.factorized
 
 
 CRITICS = {
