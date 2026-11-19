@@ -1,0 +1,65 @@
+# WS3 (PREREG section 3 + WS3 amendment): critic-selected alignment without correspondence.
+# One command per line; run from the repo root with PYTHONPATH=src (scripts/nersc/pack_runs.py header).
+# Packed with: python scripts/nersc/pack_runs.py experiments/nov23/ws3/commands.txt --name ws3-alignment --per-gpu 4 --time 04:00:00 > scripts/nersc/ws3_alignment.sbatch
+# Summarize:   PYTHONPATH=src uv run python experiments/nov23/ws3_alignment.py summarize results/nov23
+
+# Side test (180-degree hypothesis): longest runs, so they go first, one per array task.
+uv run python experiments/cross_session/basin_radius.py --side180 --seed 0 --data "$CPIC_SABES_DIR/indy_20160627_01.mat" --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 0 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 0 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 0 --seed 2 --device cuda --out results/nov23
+uv run python experiments/cross_session/basin_radius.py --side180 --seed 1 --data "$CPIC_SABES_DIR/indy_20160627_01.mat" --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 1 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 1 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 1 --seed 2 --device cuda --out results/nov23
+uv run python experiments/cross_session/basin_radius.py --side180 --seed 2 --data "$CPIC_SABES_DIR/indy_20160627_01.mat" --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 2 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 2 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0 --partition-seed 2 --seed 2 --device cuda --out results/nov23
+
+# Remaining pseudo-populations, synthetic Lorenz, and sorted-unit dev sessions (Nov 9 targets, source indy_20160627_01).
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 0 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 0 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 0 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 1 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 1 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 1 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 2 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 2 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 0.5 --partition-seed 2 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 0 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 0 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 0 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 1 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 1 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 1 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 2 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 2 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py pseudo --overlap 1 --partition-seed 2 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py synthetic --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py synthetic --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py synthetic --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160419_01 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160419_01 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160419_01 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160622_01 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160622_01 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160622_01 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160624_03 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160624_03 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160624_03 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160630_01 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160630_01 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160630_01 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160915_01 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160915_01 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20160915_01 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161006_02 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161006_02 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161006_02 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161212_02 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161212_02 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20161212_02 --seed 2 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20170131_02 --seed 0 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20170131_02 --seed 1 --device cuda --out results/nov23
+uv run python experiments/nov23/ws3_alignment.py session --target indy_20170131_02 --seed 2 --device cuda --out results/nov23
