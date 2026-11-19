@@ -174,3 +174,86 @@ Nothing in §2's primary endpoint or decision rule changes. This amendment fixes
    - **Neural metric:** held-out InfoNCE of the target test split under the frozen pooled critic.
 8. **Seeds.** 3 seeds × 3 subsets per K (1 subset for K = "all"). Seeds are averaged first, then subsets, per (K, evaluation session).
 9. **Threshold restated for the actual draw.** The draw gave 7 evaluation sessions on 6 days: `indy_20160407_02`, `indy_20160627_01`, `indy_20160930_02`, `indy_20160930_05`, `indy_20161014_04`, `indy_20161206_02` and `indy_20170123_02`. §2's "positive in at least 5 of 6" (83%) therefore becomes **positive in at least 6 of 7**. The Spearman/permutation criterion is unchanged.
+
+## Amendment, Wed Nov 18, 2026: WS5 replication, powered predictor test, and mechanism (before any WS5 run)
+
+Committed before any WS5 code is written and before any session other than `indy_20160627_01` is loaded by WS5. Rationale and the meaning of each outcome: `experiments/nov23/ws5/DESIGN.md`. Driver: `experiments/nov23/ws5_replication.py`.
+
+### 5a. Powered predictor test (confirmatory; exact replication of the Nov 9 test)
+
+1. **Sessions.**
+   - Source `indy_20160627_01` (the Nov 9 source).
+   - Targets: every other Indy dev session in `session_roles.json` (27). The lockbox is excluded, and the registry refuses it.
+   - The 8 Nov 9 targets are **re-run** with the other 19, so every row comes from the same code and software version. Old Nov 9 runs are not pooled in. They are compared with the re-runs only as a reproducibility check.
+2. **Runs.** `transfer_sessions.run_pair`, **unchanged**:
+   - same arms;
+   - plain source (no source dropout);
+   - seeds 0, 1, 2;
+   - the CPIC benchmark config with DCA initialization and the original (unfactorized) critic.
+
+   Sessions are loaded with the Nov 9 loader (`load_sabes_session`, electrode representation, M1, 50 ms bins). The path comes from `registry.session_path`, and the lockbox guard runs first.
+3. **Hypothesis and decision rule: the Nov 9 (Nov 4) rule, unchanged** (`transfer_sessions.predictor_tests`).
+   - Seeds are averaged per target session.
+   - Predictor: the zero-shot bound under A's frozen critic (`zero_shot_target_norm`, test split).
+   - Outcome: the zero-shot frozen-decoder R².
+   - Controls: training-split electrode-rate correlation on A's kept electrodes (`electrode_rates.py`), and −|days apart|.
+   - **Supported** if Spearman ρ > 0, two-sided permutation p < 0.05 (20,000 permutations), and |ρ| exceeds |ρ| of both controls.
+   - The same tests with the refined R² as outcome are reported, as on Nov 9.
+4. **Readouts.**
+   - **Primary:** re-standardized position R², as on Nov 9, so that this is an exact replication.
+   - **Secondary (labeled as such):** the identical test with frozen-decoder velocity R². Velocity is the §0.5 primary readout for new experiments; it is secondary *here only* because 5a replicates a test whose outcome was declared in position.
+5. **Sessions that cannot be analyzed.**
+   - A run that fails for a technical reason is resubmitted, never dropped.
+   - The test uses every target with all 3 seeds. Any target missing at summary time is listed.
+   - No target is excluded on the basis of its results.
+
+### 5b. Loco replication of Gate 3 (confirmatory)
+
+1. **Source rule, from names alone:** the earliest Loco session, `loco_20170210_03`.
+   - Targets: the other 9 sessions in `session_roles.json` → `loco.replication`.
+2. **Channels.**
+   - Loco has an M1 array and an S1 array. Only M1 channels are used (`region="M1"`, the loader's channel-name prefix).
+   - Before any Loco transfer run, `ws5_replication.py check-channels` compares every Loco session's M1 channel names with the source's, using the electrode-rate files.
+   - A session whose M1 names differ is excluded and listed. The decision is from metadata only.
+   - If a Loco file has no `M1`-prefixed channels, nothing is run, and a new amendment is required.
+3. **Runs.** Identical to 5a: `run_pair` unchanged, every arm, seeds 0, 1, 2.
+4. **Decision rule: the Nov 9 Gate 3 sign rule.**
+   - For each target, take the seed-mean gap Δ = `refine_pretrained` − control.
+   - **Nov 9 core** (as pre-registered for Gate 3): Δ > 0 in **every** target session against `refine_random` *and* against `refine_fresh`.
+   - **WS5 rule** (adds the two controls Nov 9 also reported, at 8/8): additionally Δ > 0 in every target session against `zero_shot_target_norm` and against `refine_pretrained_shuffled`.
+   - **"Gate 3 replicates on Loco"** requires the WS5 rule. The core verdict is reported alongside.
+5. **Readouts.**
+   - **Primary:** frozen-decoder velocity R², per §0.5.
+   - **Secondary:** re-standardized position R² under the same rule. This is the Nov 9 Indy readout, so it gives a like-for-like comparison.
+6. **Also reported.**
+   - Sign counts per control, with an exact two-sided sign test with sessions as units. With 9 sessions, Wilcoxon is not used (§0.6).
+   - The Loco predictor test (5a's rule, both readouts), labeled **descriptive**, because n = 9 is underpowered, as Nov 9's n = 8 was.
+
+### 5c. Mechanism analyses (EXPLORATORY / post hoc; no decision rule; never presented as confirmatory)
+
+Settings are fixed here so the analyses are not tuned after seeing results.
+
+1. **Leave-group-out electrode ablation by rate stability.** Run with `ws5_replication.py mechanism`.
+   - Same source fit and target preprocessing as `run_pair`, seeds 0, 1, 2, for the 27 Indy targets and the Loco targets.
+   - **Stability** of each of A's kept electrodes is s_j = |ln((r_B,j + 0.5)/(r_A,j + 0.5))|, from training-split rates in Hz. It is neural-only.
+   - Electrodes are sorted by s_j and split into 4 equal groups, Q1 (most stable) to Q4 (least stable).
+   - At **test time**, each group is set to 0 in B's preprocessed test data. This is mean imputation in fixed coordinates; no model is retrained.
+   - The ablation is applied to two models: zero-shot (B's centering) and `refine_pretrained` (refined on intact B).
+   - Control: one random electrode group of the same size per quartile and seed.
+   - Readout: the change in frozen-decoder R² (velocity and re-standardized position).
+   - Summary: the paired difference Q1 − Q4 across sessions, and Q1 vs its random group.
+2. **Jun 30 diagnostics** (`indy_20160630_01`). These are descriptive.
+   - Its rate correlation, silent and unstable electrodes, stability distribution, workspace shift, critic bound and latent-dynamics distances are placed as percentile ranks among the 27 targets.
+   - Its Q4-ablation ("remove unstable electrodes") change is also reported.
+3. **Latent dynamics.**
+   - Fit VAR(1) by least squares on centered training-split latents: z_{t+1} = A z_t, at 50 ms bins.
+   - Fit for three latent sets: source latents, B's zero-shot latents and B's refined latents.
+   - Report the eigenvalues, the spectral radius, and a rotation index ‖skew(A − I)‖_F / ‖A − I‖_F.
+   - Report the Hungarian-matched mean eigenvalue distance to the source. This is invariant to any invertible linear change of latent coordinates.
+   - Report the one-step R² of B's test latents under the source's A, relative to B's own A. This is coordinate-dependent.
+   - Report exploratory Spearman correlations of these quantities with zero-shot R², refined R² and the refinement gain.
+4. **Workspace-shift stratified reanalysis.**
+   - Shift = ‖train-split cursor mean of B − that of A‖ in (x, y), in mm. For Indy it is taken from the WS0 inventory (`results/nov23/inventory/inventory_summary.json`). For Loco, and if the inventory is missing, it is taken from the run records' `behavior_conventions`, which hold the same quantity.
+   - **Shifted** means shift > 15 mm, the inventory's flag threshold, fixed before WS5.
+   - Report the 5a predictor test (both readouts) restricted to unshifted targets.
+   - Report per-stratum seed-mean zero-shot and refined R² (position and velocity), with a two-sided Mann–Whitney test between strata.
