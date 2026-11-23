@@ -246,9 +246,40 @@ def critic_microbench(args):
             "gpu": torch.cuda.get_device_name() if str(device).startswith("cuda") else None}
 
 
-def summarize(folder):
-    rows = [json.loads(p.read_text()) for p in sorted(Path(folder).glob("*.json"))]
+def load_rows(folder):
+    return [json.loads(p.read_text()) for p in sorted(Path(folder).glob("*.json"))]
+
+
+def arm_label(r):
+    return r["impl"] + ("+tf32" if r["tf32"] else "") + ("+nodca" if r.get("skip_dca") else "")
+
+
+def pipeline_table(rows):
+    """
+    One row per pipeline run with the numbers ``summarize`` prints: phase seconds, median
+    epoch time, training peak GPU memory and the training speedup over the legacy, non-TF32
+    run on the same device (nan if there is none). experiments/nov23/figures.py plots this.
+    """
     pipes = [r for r in rows if "phases" in r]
+    base = {r["device"]: r for r in pipes if r["impl"] == "legacy" and not r["tf32"]}
+    table = []
+    for r in pipes:
+        ph = r["phases"]
+        ref = base.get(r["device"])
+        table.append({
+            "arm": arm_label(r), "impl": r["impl"], "tf32": bool(r["tf32"]), "device": r["device"],
+            "gpu": r.get("gpu"), "exact_vs_legacy": bool(r.get("exact_vs_legacy")),
+            "seconds": {k: ph[k]["seconds"] for k in ("data", "dca", "train", "eval") if k in ph},
+            "median_epoch_s": float(np.median(ph["train"]["per_epoch_seconds"])),
+            "train_peak_gpu_mb": ph["train"].get("peak_gpu_mb", float("nan")),
+            "train_speedup": (ref["phases"]["train"]["seconds"] / ph["train"]["seconds"]
+                              if ref else float("nan")),
+            "I_pred": r["I_pred"], "r2": r["r2"]})
+    return table
+
+
+def summarize(folder):
+    rows = load_rows(folder)
     micro = [r for r in rows if r.get("kind") == "critic_microbench"]
     for r in micro:
         res = r["results"]
@@ -257,22 +288,18 @@ def summarize(folder):
               f"max |score diff| {res['max_abs_score_diff']:.2e}; peak MB "
               f"{res['concat'].get('peak_gpu_mb', float('nan')):.0f} -> "
               f"{res['factorized'].get('peak_gpu_mb', float('nan')):.0f}")
-    if not pipes:
+    table = pipeline_table(rows)
+    if not table:
         return
-    base = {r["device"]: r for r in pipes if r["impl"] == "legacy" and not r["tf32"]}
     head = (f"{'arm':<22}{'device':<8}{'data s':>8}{'dca s':>8}{'train s':>9}{'s/epoch':>9}{'eval s':>8}"
             f"{'train GPU MB':>13}{'speedup':>9}{'I_pred':>10}  R2 (5/10/15)")
     print(head)
-    for r in pipes:
-        ph = r["phases"]
-        epochs = ph["train"]["per_epoch_seconds"]
-        ref = base.get(r["device"])
-        speed = ref["phases"]["train"]["seconds"] / ph["train"]["seconds"] if ref else float("nan")
-        arm = r["impl"] + ("+tf32" if r["tf32"] else "") + ("+nodca" if r.get("skip_dca") else "")
-        print(f"{arm:<22}{r['device']:<8}{ph['data']['seconds']:>8.1f}{ph['dca']['seconds']:>8.1f}"
-              f"{ph['train']['seconds']:>9.1f}{np.median(epochs):>9.2f}{ph['eval']['seconds']:>8.1f}"
-              f"{ph['train'].get('peak_gpu_mb', float('nan')):>13.0f}{speed:>9.2f}{r['I_pred']:>10.5f}  "
-              + " ".join(f"{v:.5f}" for v in r["r2"]))
+    for t in table:
+        s = t["seconds"]
+        print(f"{t['arm']:<22}{t['device']:<8}{s['data']:>8.1f}{s['dca']:>8.1f}"
+              f"{s['train']:>9.1f}{t['median_epoch_s']:>9.2f}{s['eval']:>8.1f}"
+              f"{t['train_peak_gpu_mb']:>13.0f}{t['train_speedup']:>9.2f}{t['I_pred']:>10.5f}  "
+              + " ".join(f"{v:.5f}" for v in t["r2"]))
 
 
 def main():
