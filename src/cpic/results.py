@@ -113,6 +113,16 @@ def result_exists(out_dir, experiment, run_id):
 
 
 def load_records(out_dir, experiment=None):
+    """
+    Every result record under ``out_dir`` (optionally one experiment). JSON files that are not
+    records at all (no ``schema_version`` key, e.g. a selection or summary file written next to
+    the records) are skipped; a file that claims to be a record but is malformed still raises.
+    """
     root = Path(out_dir)
     paths = sorted((root / experiment).glob("*.json") if experiment else root.glob("*/*.json"))
-    return [validate(json.loads(p.read_text())) for p in paths]
+    records = []
+    for p in paths:
+        data = json.loads(p.read_text())
+        if isinstance(data, dict) and "schema_version" in data:
+            records.append(validate(data))
+    return records
