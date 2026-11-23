@@ -224,6 +224,8 @@ def fit_cpic(X_train, device, seed, cfg=CFG, use_dca=True, dropout=None, groups=
         with MinibatchDropout(model, cols, p_low, p_high, seed) as hook:
             model.fit(data, **fit_kwargs)
         info["dropout"] = {"groups": kind, "p_low": p_low, "p_high": p_high, **hook.summary()}
+    # > 0 only when the window count is 1 mod batch_size (see CPIC.fit; PREREG WS4 fix, Nov 23).
+    info["n_skipped_single_window_batches"] = int(getattr(model, "n_skipped_single_window_batches", 0))
     info["final_I_predictive"] = float(model.final_mean_I_predictive)
     info["final_I_compress"] = float(model.final_mean_I_compress)
     return model, info

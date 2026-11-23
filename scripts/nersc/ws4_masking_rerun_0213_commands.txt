@@ -1,0 +1,17 @@
+# WS4 rerun, Nov 23 2026: the 15 loco_20170213_02 commands that failed with NaN in job 61873829
+# (size-1 final minibatch; fixed in CPIC.fit, see the PREREG WS4 amendment of Nov 23). Taken from ws4_masking_commands.txt.
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm none --seed 0 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm none --seed 1 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm none --seed 2 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid --seed 0 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid --seed 1 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid --seed 2 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm grouped --seed 0 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm grouped --seed 1 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm grouped --seed 2 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid_p25 --seed 0 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid_p25 --seed 1 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm iid_p25 --seed 2 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm subset --seed 0 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm subset --seed 1 --device cuda --out results/nov23
+uv run --extra dca python experiments/nov23/ws4_masking.py run --session loco_20170213_02 --arm subset --seed 2 --device cuda --out results/nov23
