@@ -412,3 +412,52 @@ Descriptive only: the robustness-gap decomposition at 25% iid. The information l
 ### 10. Deviations from the WS4 brief
 
 Only monkey C enters from Perich, by the rule in item 1, instead of "two subjects". Two subjects with M1 populations large enough for the unchanged ydim 32 do not exist in this dataset. DESIGN.md §4 lists the alternatives and why each was rejected.
+
+## Amendment, Mon Nov 23, 2026: WS2b per-session read-ins with a shared critic (before any WS2b code or run)
+
+Nothing in §2, the WS2 amendments or the WS2 verdict changes. This adds a follow-up to WS2. Rationale and the meaning of each outcome: `experiments/nov23/ws2b/DESIGN.md`. Driver: `experiments/nov23/ws2b_readins.py`.
+
+**Known before this amendment.**
+- All WS2 records and the WS2 summary (Gate C supported; zero-shot velocity R² 0.010 at K = 1 → 0.116 at K = all; plateau around K ≈ 8–16).
+- WS1: zero-shot transfer is carried by electrode correspondence (CPIC ≈ PCA ≈ raw), while critic refinement beats every baseline's own alignment.
+- No model with per-session read-ins has been trained, and no WS2b code exists.
+
+**Question.** With K source sessions, does giving each session its **own** linear read-in, with **one shared critic** (the LFADS "stitching" pattern), transfer better to unseen sessions than WS2's single shared read-in?
+
+1. **Arms.**
+   - **(i) Shared read-in.** The WS2 `standard` records at K = 4 and K = all, read unchanged from `results/nov23/ws2_scaling/`. Nothing is retrained or re-evaluated.
+   - **(ii) Per-session read-ins, shared critic.** `cpic.multisession.fit_pooled_per_session`. It is `fit_pooled` with one change: each source session has its own linear stochastic read-in (mean and log-variance heads), used for every batch of that session, in both the predictive and the compression term. Everything else is WS2's recipe:
+     - the same source train arrays, seed, DCA initialization (item 2), single-session batch schedule, 10 epochs, critic-only warm-up (epochs 0–2), factorized critic, step count, β, learning rate and batch size;
+     - every batch holds one session (required: a batch passes through one read-in);
+     - a step updates the shared critic and that batch's session's read-in only; the other read-ins get no gradient and their Adam state does not advance.
+   - With K = 1, (ii) is (i) exactly. This is tested (identical parameters).
+2. **Initialization: shared DCA.** One DCA fit on the list of source train arrays, exactly as WS2, copied into every read-in.
+   - (ii) therefore starts at the same point as (i) and sees the same batches in the same order. The only difference is that read-ins are not tied.
+   - Per-session DCA is rejected. DCA identifies a subspace, not a basis, so independent fits put sessions in unrelated latent coordinates. The mean read-in (item 4) would then average incompatible bases, the critic's warm-up would see K inconsistent latent spaces, and (ii) − (i) would confound untying with a different initialization.
+3. **K, sessions and seeds.**
+   - K = 4 (the 3 WS2 subsets) and K = all (the 21-session pool), seeds 0, 1, 2: 9 + 3 = 12 runs.
+   - The 7 WS2 evaluation sessions in `ws2_split.json`. They are never sources.
+   - Development pool only. The lockbox is not loaded and not evaluated (§0.3: it was evaluated once, Sat Nov 21).
+4. **How a held-out session gets a read-in under (ii).** Neural-only; there is no source read-in for an unseen session.
+   - **Primary: the mean read-in.** The unweighted elementwise mean of the K source read-ins: mean-head weights and bias, log-variance-head weights and bias. It is well defined because every read-in acts on the same 96 electrode columns. The target is centered with its own train means, as in WS2.
+   - **zero_shot:** the mean read-in, frozen.
+   - **Refinement:** WS2's arms, unchanged (`fit_readin`, 10 epochs on the target's unlabeled train split, initialized at the mean read-in): `refine_pretrained` (the frozen shared critic), `refine_random`, `refine_fresh` and `refine_pretrained_shuffled`.
+   - **Secondary, zero-shot only: the selected source read-in.** Among the K source read-ins, the one with the highest frozen-shared-critic InfoNCE (mean latents) on the target's **unlabeled train split**. It is scored on the test split like every other arm.
+5. **Frozen decoder for (ii).** OLS on pooled source train latents, **each source session encoded with its own read-in**. The lag and offset design is built per session and stacked (WS2 amendment (2), item 5). Velocity is primary, window 3, offsets 5/10/15. Position re-standardized per session is reported.
+6. **Primary endpoint.** At **K = all**: per evaluation session s, Δ_s = refined (`refine_pretrained`) frozen-decoder velocity R² of (ii) minus that of (i). Each arm's cell averages seeds (and, at K = 4, then subsets), as in WS2.
+7. **Decision rule (K = all).**
+   - **"Per-session read-ins better"** if Δ_s > 0 in ≥ 6 of 7 sessions **and** the exact two-sided Wilcoxon signed-rank p < 0.05.
+   - **"Shared read-in better"** if Δ_s < 0 in ≥ 6 of 7 sessions **and** p < 0.05.
+   - Otherwise **"no detectable difference"**.
+   - No verdict until all 7 sessions have all 3 seeds in both arms.
+   - **Declared deviation from §0.6**, which reserves Wilcoxon for ≥ 10 sessions. The test is the exact signed-rank distribution over 7 sessions, with no normal approximation. It is valid but coarse: p < 0.05 needs the minority sign's rank sum ≤ 2 (smallest attainable p = 1/64). The ≥ 6 of 7 threshold is WS2's restated 83 %. The exact two-sided sign test is reported alongside.
+8. **Secondary endpoints.** Same per-session Δ, sign counts, Wilcoxon and sign test; descriptive labels only:
+   - refined velocity Δ at K = 4;
+   - zero-shot velocity Δ ((ii) mean read-in − (i) shared read-in) at K = 4 and K = all;
+   - the held-out bound under the frozen critic: zero-shot and refined test bound of each arm under its own critic (descriptive: the two critics differ, so this is not a like-for-like scale);
+   - within (ii): `refine_pretrained` − `refine_random` / `refine_fresh` / `refine_pretrained_shuffled` and − `zero_shot`, sign counts (the Gate 3 form);
+   - within (ii): selected source read-in − mean read-in, zero-shot velocity;
+   - position R² versions of the primary and zero-shot Δ;
+   - few-shot curves on frozen mean-read-in latents (WS2's protocol).
+9. **Diagnostics (neural-only, descriptive).** For each source read-in: relative change from the shared initialization, and relative distance to the mean read-in. For each source session: test bound and in-distribution decoder R² with its own read-in vs the mean read-in.
+10. **Nothing is tuned.** No hyperparameter differs from WS2. No behavioral variable enters training, initialization, the held-out read-in, its selection or its refinement; behavior appears only in the frozen, few-shot and source decoders.
