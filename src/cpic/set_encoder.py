@@ -9,6 +9,10 @@ encoders that treat a session's neurons as an unordered SET:
     SetEncoder               learned: per-neuron tokens -> shared MLP -> mean + attention pooling
     PopulationStatsEncoder   fixed:   9 symmetric statistics of the population -> MLP (baseline)
 
+In both, the symmetric summary is standardized per session (``SessionNorm``: minibatch statistics
+in training, the session's TRAIN-split statistics in evaluation via ``session_normalization``),
+PREREG WS8 amendment (2). Without it the set encoder never starts training (DESIGN.md section 6).
+
 Both plug into an unmodified ``CPIC`` (``make_set_cpic``): CPIC calls ``self.encoder(X)`` with a
 (batch, T, ...) window and expects per-bin (mean, variance) of shape (batch, T, ydim). Here the
 window is a TOKEN tensor (batch, T, N, F): N neurons (any N, varying by session), and per neuron
