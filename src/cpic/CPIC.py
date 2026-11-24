@@ -691,6 +691,12 @@ class CPIC(nn.Module):
                 f"({', '.join(infonce_upper_keys)}); got batch_size={batch_size}. "
                 "InfoNCE upper bound needs at least one negative sample per batch."
             )
+        # The loader keeps a final partial minibatch (drop_last=False). When the number of
+        # windows is 1 modulo batch_size that minibatch holds ONE window, and the leave-one-out
+        # infonce_upper bound is then 0/0 (log-mean-exp over zero negatives = NaN), which made
+        # every epoch loss NaN and poisoned the weights. Such a minibatch is skipped; every
+        # other minibatch, and every run without a size-1 remainder, is unchanged.
+        self.n_skipped_single_window_batches = 0
 
         if self.xdim is None:
             self.xdim = X[0][0].shape[-1]
@@ -764,6 +770,9 @@ class CPIC(nn.Module):
             self.beta = self._beta_at_epoch(epoch)
             loss_by_epoch, I_compress_bound_by_epoch, I_predictive_bound_by_epoch = [], [], []
             for batch_idx, (X_past_batch, X_future_batch) in enumerate(train_loader):
+                if infonce_upper_keys and X_past_batch.shape[0] < 2:
+                    self.n_skipped_single_window_batches += 1
+                    continue
                 X_past_batch = X_past_batch.to(torch.float).to(self.device)
                 X_future_batch = X_future_batch.to(torch.float).to(self.device)
 
@@ -1198,6 +1207,12 @@ class SparseCPIC(CPIC):
                 f"({', '.join(infonce_upper_keys)}); got batch_size={batch_size}. "
                 "InfoNCE upper bound needs at least one negative sample per batch."
             )
+        # The loader keeps a final partial minibatch (drop_last=False). When the number of
+        # windows is 1 modulo batch_size that minibatch holds ONE window, and the leave-one-out
+        # infonce_upper bound is then 0/0 (log-mean-exp over zero negatives = NaN), which made
+        # every epoch loss NaN and poisoned the weights. Such a minibatch is skipped; every
+        # other minibatch, and every run without a size-1 remainder, is unchanged.
+        self.n_skipped_single_window_batches = 0
 
         if self.xdim is None:
             self.xdim = X[0][0].shape[-1]
@@ -1261,6 +1276,9 @@ class SparseCPIC(CPIC):
                 self.decoder_loss_lambda = 1.0
             loss_by_epoch, I_compress_bound_by_epoch, I_predictive_bound_by_epoch, decoder_loss_by_epoch = [], [], [], []
             for X_past_batch, X_future_batch in train_loader:
+                if infonce_upper_keys and X_past_batch.shape[0] < 2:
+                    self.n_skipped_single_window_batches += 1
+                    continue
                 X_past_batch = X_past_batch.to(torch.float).to(self.device)
                 X_future_batch = X_future_batch.to(torch.float).to(self.device)
 

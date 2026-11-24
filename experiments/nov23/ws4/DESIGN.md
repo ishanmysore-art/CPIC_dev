@@ -318,7 +318,19 @@ If step 2 reports a difference:
 
 Every `run` re-checks the rule anyway, so an excluded session never writes a record.
 
-## 10. Known limitations
+## 10. Incident: loco_20170213_02 trained to NaN (fixed Nov 23)
+
+**What happened.** The session has 33,793 train windows = 66 × 512 + 1. `CPIC.fit` keeps the partial last minibatch, so every epoch ended with a minibatch of one window. The leave-one-out `infonce_upper` compression bound needs at least one other window in the minibatch: on one window it is 0/0, so the loss was NaN. From the first joint epoch the gradients, and then the weights, were NaN too.
+
+**The fix.** `CPIC.fit` (and `SparseCPIC.fit`) now skip a minibatch with fewer than 2 windows when `infonce_upper` is used.
+
+**Why the fix changes no existing result.**
+- A run with such a minibatch could never finish: every epoch loss was NaN, so `fit` raised.
+- Every run that did finish never enters the new branch.
+
+Only the 15 runs of this session are rerun (PREREG amendment of Nov 23).
+
+## 11. Known limitations
 
 - **Smaller populations.** Perich's populations (64–95 units) are smaller than Sabes' (100–180). The d/N ratio is therefore larger on Perich, which is a dataset difference, not a nuisance to remove.
 - **Different velocity convention.** Perich's finite-difference velocity is a different (noisier) target than its stored `cursor_vel` (section 3).

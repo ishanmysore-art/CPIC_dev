@@ -412,3 +412,28 @@ Descriptive only: the robustness-gap decomposition at 25% iid. The information l
 ### 10. Deviations from the WS4 brief
 
 Only monkey C enters from Perich, by the rule in item 1, instead of "two subjects". Two subjects with M1 populations large enough for the unchanged ydim 32 do not exist in this dataset. DESIGN.md §4 lists the alternatives and why each was rejected.
+
+## Amendment, Mon Nov 23, 2026: WS4 fix for loco_20170213_02 (after the main WS4 run, before its rerun)
+
+**What failed.** All 15 WS4 runs of `loco_20170213_02` (5 arms × 3 seeds; job 61873829, tasks 41–43) stopped with "Training did not produce a finite epoch loss". The other 870 runs finished.
+
+**Cause.**
+- The session's train split has 33,801 bins, so 33,793 windows = 66 × 512 + 1.
+- `CPIC.fit`'s loader keeps the partial last minibatch, so every epoch ended with a minibatch of **one** window.
+- On one window the leave-one-out `infonce_upper` compression bound is 0/0: the log-mean-exp runs over zero negatives. Every score in that minibatch was finite (−62.8); only the estimator's normalizer is undefined.
+- The NaN made every epoch's mean loss NaN. From the first joint epoch it also made the gradients NaN, and so the weights. The data, the DCA initialization and the encoder outputs were all finite.
+- Diagnosed on a NERSC login node.
+
+**Fix (in `src/cpic/CPIC.py`; a clear bug, as the existing check shows).** `fit` already requires `batch_size ≥ 2` when `infonce_upper` is used, but only checked the nominal batch size, never the remainder.
+- Now `CPIC.fit` and `SparseCPIC.fit` skip a minibatch with fewer than 2 windows when `infonce_upper` is used, and count the skips (`n_skipped_single_window_batches`, recorded in WS4 records).
+- For `loco_20170213_02` this means one randomly placed window per epoch is not trained on: 33,792 of 33,793. Nothing else about the protocol changes.
+
+**Effect on other runs: none.**
+- Any run with a size-1 final minibatch had NaN in every epoch and raised, so no existing result comes from such a run.
+- Every other run never enters the new branch, so its arithmetic and RNG use are unchanged. The WS6 parity and legacy-reproduction tests pass unchanged.
+- This holds for every workstream that calls `CPIC.fit`, not only WS4.
+- Regression test: `tests/test_single_window_batch.py`.
+
+**Rerun.** Only the 15 `loco_20170213_02` commands (`scripts/nersc/ws4_masking_rerun_0213.sbatch`). They use the same seeds, masks and decision rule.
+- The pre-registered summary is recomputed once those records exist. Loco then has 10 sessions, so its Wilcoxon test is defined.
+- No other WS4 record is touched.
