@@ -395,3 +395,154 @@ def fit_pooled(X_list, device, seed, cfg=BENCHMARK, use_dca=True, max_steps=None
         "final_train_I_predictive": history[-1]["I_predictive"], "history": history,
     }
     return model, info
+
+
+# --------------------------------------------------------------------------------------------
+# WS2b: one read-in PER SESSION, one shared critic (the LFADS "stitching" pattern)
+# --------------------------------------------------------------------------------------------
+
+def mean_encoder_state(encoders):
+    """
+    Elementwise mean of several linear read-ins' state dicts (mean and log-variance heads,
+    weights and biases), unweighted. Well defined only because every read-in acts on the same
+    fixed input columns. This is the WS2b read-in for a session that has none of its own.
+    """
+    states = [e.state_dict() for e in encoders]
+    keys = list(states[0])
+    if any(list(s) != keys for s in states):
+        raise ValueError("read-ins have different parameters")
+    return {k: torch.stack([s[k].detach() for s in states]).mean(dim=0).clone() for k in keys}
+
+
+def with_encoder(model, encoder_state):
+    """A copy of ``model`` (critic included, deep-copied) whose read-in is ``encoder_state``."""
+    out = copy.deepcopy(model)
+    out.encoder.load_state_dict(encoder_state)
+    return out
+
+
+def _relative_distance(W, W_ref):
+    return float(torch.linalg.norm(W - W_ref) / torch.linalg.norm(W_ref))
+
+
+def fit_pooled_per_session(X_list, device, seed, cfg=BENCHMARK, use_dca=True, max_steps=None,
+                           verbose=False):
+    """
+    ``fit_pooled`` with one read-in per source session and a single shared critic.
+
+    Identical to ``fit_pooled`` (single-session batches, same seed, same DCA initialization, same
+    batch schedule, same step count and critic-only warm-up) except for one thing: session s has
+    its own linear stochastic read-in, used for every batch of session s in both the predictive
+    term (past and future windows) and the compression term. The critic (and the constant
+    baseline, which has no parameters) is shared by all sessions.
+
+    * Initialization: ONE DCA fit on the list of source arrays (as ``fit_pooled``), copied into
+      every read-in, so all read-ins start in the same latent basis and the run starts exactly
+      where the shared-read-in run starts.
+    * Batches are always single-session: a batch passes through exactly one read-in.
+    * A step updates the shared critic and that batch's read-in only. The other read-ins get no
+      gradient (``zero_grad(set_to_none=True)``), so Adam skips them and their moments do not
+      advance.
+    * With one session this is ``fit_pooled`` exactly (same parameters, tested).
+
+    CPIC.py is unchanged: each step sets ``model.encoder`` to the batch's read-in and calls
+    ``model(past, future)``.
+
+    Returns
+    -------
+    model : CPIC whose critic is the shared critic and whose encoder is the MEAN of the session
+        read-ins (``mean_encoder_state``), i.e. the zero-shot model for an unseen session
+    encoders : torch.nn.ModuleList, the read-in of each session, in ``X_list`` order
+    info : as ``fit_pooled``, plus per-session read-in distances (to the shared init, to the mean)
+    """
+    from .models import ConcatCritic
+
+    T, batch_size, epochs = cfg["T"], cfg["batch_size"], cfg["epochs"]
+    xdims = {X.shape[1] for X in X_list}
+    if len(xdims) != 1:
+        raise ValueError(f"All sessions must share the same columns; got widths {sorted(xdims)}")
+    n_windows = session_window_counts(X_list, T)
+    if min(n_windows) < batch_size:
+        raise ValueError(f"Every session needs >= {batch_size} windows for single-session "
+                         f"batches; got {n_windows}")
+    per_epoch = steps_per_epoch(n_windows, batch_size)
+    total_steps = epochs * per_epoch if max_steps is None else int(max_steps)
+    if total_steps <= 0:
+        raise ValueError(f"max_steps must be positive; got {max_steps}")
+
+    # Same RNG consumption as fit_pooled up to here: seed, DCA, model construction.
+    seed_everything(seed)
+    init_weights = (DCA_init([np.asarray(X) for X in X_list], T=T, d=cfg["ydim"],
+                             n_init=cfg["n_init_dca"]) if use_dca else None)
+    model = make_cpic(X_list[0].shape[1], device, cfg)
+    if init_weights is not None:
+        model.encoder._mean.weight = torch.nn.Parameter(
+            torch.from_numpy(np.asarray(init_weights).T).to(model.encoder._mean.weight.dtype).to(device))
+    init_W = model.encoder._mean.weight.detach().clone()
+    encoders = torch.nn.ModuleList([copy.deepcopy(model.encoder) for _ in X_list])
+    shared = [p for name, p in model.named_parameters() if not name.startswith("encoder.")]
+    optimizer = torch.optim.Adam(shared + list(encoders.parameters()), lr=cfg["lr"])
+    warm_epochs = sum(e < epochs / 4 for e in range(epochs)) if init_weights is not None else 0
+    warmup_steps = int(round(total_steps * warm_epochs / epochs))
+    critic_optimizer = (torch.optim.Adam(list(model.critic.parameters()), lr=cfg["lr"])
+                        if warmup_steps > 0 else None)
+
+    X_all = torch.as_tensor(np.concatenate([np.asarray(X, dtype=np.float32) for X in X_list]),
+                            dtype=torch.float32, device=device)
+    row_offset = np.concatenate([[0], np.cumsum([len(X) for X in X_list])[:-1]]).astype(np.int64)
+    offsets = torch.arange(2 * T, device=device)
+    rng = np.random.default_rng(seed)
+    steps_by_session = [0] * len(X_list)
+
+    history, step, epoch = [], 0, 0
+    model.train()
+    encoders.train()
+    while step < total_steps:
+        model.beta = model._beta_at_epoch(epoch)
+        sums, n = torch.zeros(3, device=device), 0
+        for batch in pooled_epoch_batches(n_windows, batch_size, rng):
+            if step >= total_steps:
+                break
+            s = int(batch[0, 0])
+            model.encoder = encoders[s]          # this session's read-in for this batch
+            starts = torch.as_tensor(row_offset[batch[:, 0]] + batch[:, 1], device=device)
+            windows = X_all[starts[:, None] + offsets]
+            loss, i_compress, i_predictive = model(windows[:, :T], windows[:, T:])
+            optimizer.zero_grad(set_to_none=True)
+            if critic_optimizer is not None:
+                critic_optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            (critic_optimizer if step < warmup_steps else optimizer).step()
+            sums += torch.stack([loss.detach(), i_compress.detach().reshape(()),
+                                 i_predictive.detach()])
+            steps_by_session[s] += 1
+            n += 1
+            step += 1
+        mean_loss, mean_compress, mean_predictive = (sums / n).tolist()
+        history.append({"epoch": epoch, "steps": n, "loss": mean_loss,
+                        "I_compress": mean_compress, "I_predictive": mean_predictive})
+        if verbose:
+            print(f"per-session epoch {epoch}: {n} steps, loss {mean_loss:.4f}, "
+                  f"I_predictive {mean_predictive:.4f}", flush=True)
+        epoch += 1
+    if not np.isfinite(history[-1]["loss"]):
+        raise RuntimeError("Per-session training produced a non-finite loss")
+
+    # The returned model carries the mean read-in (its own copy, not one of the session read-ins).
+    model.encoder = copy.deepcopy(encoders[0])
+    model.encoder.load_state_dict(mean_encoder_state(encoders))
+    mean_W = model.encoder._mean.weight.detach()
+    info = {
+        "n_sessions": len(X_list), "n_windows": n_windows, "n_bins": [int(len(X)) for X in X_list],
+        "batch_size": int(batch_size), "steps_per_epoch": per_epoch, "total_steps": step,
+        "max_steps": None if max_steps is None else int(max_steps), "epochs_run": epoch,
+        "critic_warmup_steps": warmup_steps, "mixed_batches": False, "per_session_readins": True,
+        "steps_by_session": steps_by_session, "model_encoder": "mean_of_session_readins",
+        "dca_init": init_weights is not None, "factorized_critic": bool(ConcatCritic.factorized),
+        "final_train_I_predictive": history[-1]["I_predictive"], "history": history,
+        "readin_relative_change_from_init": [_relative_distance(e._mean.weight.detach(), init_W)
+                                             for e in encoders],
+        "readin_relative_distance_to_mean": [_relative_distance(e._mean.weight.detach(), mean_W)
+                                             for e in encoders],
+    }
+    return model, encoders, info
