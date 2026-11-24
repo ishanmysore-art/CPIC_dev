@@ -16,7 +16,7 @@ Three changes, each with its own switch so the "before" path stays runnable:
 
 | Change | Default | Exact? | Switch back to the old path |
 |---|---|---|---|
-| 1. Factorized first critic layer (`ConcatCritic`) | on | yes (float32 summation order only) | `ConcatCritic.factorized = False` |
+| 1. Factorized first critic layer (`ConcatCritic`) | **off** since Nov 18 (opt-in; see the decision note below) | yes (float32 summation order only) | it is opt-in: `cpic.models.use_factorized_critic()` turns it on |
 | 2. Vectorized minibatches (`PastFutureDataset.get_batch`, `make_past_future_loader`) | on | **bit-identical** | `cpic.utils.data.VECTORIZED_BATCHES = False` |
 | 3. Noise sampled on the GPU (`CPIC(noise_on_device=True)`) | **off** | same distribution, **different random stream** on CUDA | it is opt-in |
 
@@ -179,8 +179,27 @@ Run: `PYTHONPATH=src python -m pytest tests/test_ws6_parity.py -q`
 
 ## Measured speedups
 
-**A100 numbers: pending.** Run `scripts/nersc/ws6_benchmark.sbatch` and paste the
-`--summarize` table here.
+**A100 (NERSC, `results/ws6`, seed 0, indy_20160627_01, full legacy config with DCA init):**
+
+| arm | device | train s | speedup | I_pred | R² (5/10/15) |
+|---|---|---|---|---|---|
+| legacy | cpu | 822.6 | 1.00 | 2.17764 | 0.31001 0.32256 0.27371 |
+| legacy | cuda | 31.2 | 1.00 | **2.18142** | 0.31076 0.32278 0.27369 |
+| ws6 (factorized + vectorized) | cpu | 559.3 | 1.47 | 2.18158 | 0.31033 0.32296 0.27410 |
+| ws6 | cuda | 21.5 | 1.45 | 2.17730 | 0.31059 0.32307 0.27412 |
+| ws6 + noise on GPU | cuda | 21.0 | 1.48 | 2.18205 | 0.30993 0.32271 0.27399 |
+| ws6 + TF32 (non-exact) | cuda | 16.7 | 1.87 | 2.18191 | 0.31080 0.32298 0.27382 |
+
+Critic alone (B = 512, Td = 128, h = 256, forward + backward): concat 18.2 ms → factorized
+9.5 ms (**1.92×**), max |score difference| 1.8e-7, peak memory 1299 → 1043 MB. With TF32 the
+score difference grows to 5e-5.
+
+Reading:
+- The legacy code reproduces 2.18142 exactly on the A100. The same legacy code on a CPU gives
+  2.17764: the platform alone moves I_pred by 0.004, which is the size of the factorized
+  critic's drift (2.17730). This is the measured basis for calling the drift "about one seed".
+- After WS6, DCA initialization (about 21 s) takes as long as training (about 21 s) on the
+  A100. Further training speedups would barely change wall time; DCA is now the bottleneck.
 
 Local measurements so far (Apple-silicon CPU, float32; indicative only):
 
