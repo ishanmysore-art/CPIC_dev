@@ -716,3 +716,23 @@ The `set` encoder sorts a session's neurons lexicographically by their context v
   - Training and evaluation are separate jobs. Evaluation reads the saved model (`$SCRATCH/cpic-ws8-models`).
   - Records: `ws8_training`, `ws8_set_encoder` (one per arm × seed × set), `ws8_linear`, `ws8_cost`; summary `ws8_summary.json`.
   - Run counts unchanged: 6 + 24 + 177 + 1.
+
+## Amendment, Tue Nov 24, 2026: lockbox schedule (correction of record; no rule changes)
+
+1. **The lockbox has not been evaluated.** §0.3 scheduled the freeze for Fri Nov 20, 23:59 and the evaluation for Sat Nov 21. The milestone moved to an open-ended schedule, and neither happened on those dates. As of Tue Nov 24:
+   - no lockbox session appears in the NERSC preprocessing cache (152 entries) or the local cache (empty);
+   - no lockbox job appears in the NERSC job history since Nov 14;
+   - no lockbox result exists;
+   - no experiment script, sbatch file or runbook command sets `CPIC_LOCKBOX_UNLOCKED`. Only unit tests set it, temporarily, to test the guard.
+2. **Correction.** The WS2b amendment (Mon Nov 23, item 3) says the lockbox "was evaluated once, Sat Nov 21". That is an error: it had not been evaluated, and it still hasn't been.
+3. **New schedule.** The dates in §0.3, in the WS2 amendment (§2, item "evaluated only for K = all, on Sat Nov 21") and in `session_roles.json` → `rule` are replaced by this sequence:
+   - (a) a dated method-freeze amendment that names the final recipe;
+   - (b) a single lockbox evaluation with `lockbox_eval.py`, run after (a) is committed.
+
+   Everything else in §0.3 is unchanged:
+   - evaluated once;
+   - the recipe is frozen before the evaluation;
+   - the numbers are reported whatever they show;
+   - the registry guard stays in place.
+
+   `session_roles.json` is not edited, because its draw must stay reproducible by `lockbox.py --check`. This amendment supersedes its `rule` text.
