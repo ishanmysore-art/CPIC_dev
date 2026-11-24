@@ -486,3 +486,233 @@ Nothing in §2, the WS2 amendments or the WS2 verdict changes. This adds a follo
    - few-shot curves on frozen mean-read-in latents (WS2's protocol).
 9. **Diagnostics (neural-only, descriptive).** For each source read-in: relative change from the shared initialization, and relative distance to the mean read-in. For each source session: test bound and in-distribution decoder R² with its own read-in vs the mean read-in.
 10. **Nothing is tuned.** No hyperparameter differs from WS2. No behavioral variable enters training, initialization, the held-out read-in, its selection or its refinement; behavior appears only in the frozen, few-shot and source decoders.
+
+## Amendment, Mon Nov 23, 2026: WS8 population-invariant set encoder (before any WS8 code or run)
+
+The go decision is in `notes/nov23/PLAN.md` §10. Design rationale and rejected alternatives: `experiments/nov23/ws8/DESIGN.md`. Code: `src/cpic/set_encoder.py`, `experiments/nov23/ws8_set_encoder.py`.
+
+**What has been read before this amendment.** Neural-only bookkeeping, for sizing:
+- WS2 K = "all" training records: 4,150 steps, 21 sessions;
+- WS4 unit counts: Indy 91–157 units, Loco 104–181, Perich C 64–95.
+
+No WS8 model has been trained. Nothing below was chosen from a WS8 result.
+
+**Question.** A linear read-in z_t = W x_t needs a fixed column meaning. Without electrode correspondence (sorted units, other animals, other labs) it has no meaningful starting point. Can a read-in that is invariant to neuron order, trained on many Indy sessions, give a useful CPIC latent for an unseen population with no target training?
+
+### 1. Sessions
+
+| Set | Sessions | Role |
+|---|---|---|
+| Training pool | The 21 `source_pool` sessions of `ws2_split.json` | Pretraining; test splits = evaluation set (1) |
+| (1) Within-session | The same 21 sessions, test splits only | Gate (a) |
+| (2) Indy unseen | The 7 `evaluation` sessions of `ws2_split.json` | Gate (b), binding |
+| (3) Loco (cross-animal) | The 10 `loco.replication` sessions of `session_roles.json` | Gate (b) on Loco, scope claim |
+| (4) Perich C (cross-lab) | The 21 `expected_included` sessions of `ws4_sessions.json` | Gate (b) on Perich, scope claim |
+
+- Lockbox sessions are never loaded.
+- A session where any compared arm yields a non-finite readout is dropped from that comparison for every arm, and listed. (WS4 saw a NaN on `loco_20170213_02`.)
+
+### 2. Representation
+
+- Sorted M1 units: `PrepConfig(representation="unit", fixed_coordinates=False)`.
+- The §0.7 split and train-only preprocessing, including the train-split 0.5 Hz unit filter.
+- Inputs are identical for every arm. Column order carries no meaning for the WS8 arms.
+
+### 3. Models
+
+Every arm uses the CPIC objective and critic unchanged:
+- the `make_cpic` settings: ydim 32, T 4, β 1e-3, ConcatCritic with hidden 256, InfoNCE upper/lower bounds;
+- the WS6 factorized critic, which is exact.
+
+`CPIC.py` is unchanged. A CPIC model is built without an encoder and the WS8 encoder module is assigned to it. The module has the same interface: past/future windows in, per-bin latent mean and variance out.
+
+**Set encoder (`set`).** Applied to each bin independently, like the linear read-in.
+- **Tokens.** Neuron i at bin t is one token u_{i,t} = [x_{i,t}, c_i].
+  - x is the preprocessed activity. History k = 0: one bin.
+  - c_i ∈ R^7 is computed from that session's **train split** only, unlabeled:
+    - log10 of the train firing rate (Hz);
+    - autocorrelation of the preprocessed train signal at lags 1–5 bins;
+    - log10 of the Fano factor of raw 50 ms train counts.
+  - c is standardized with the mean and SD over all training-pool units. These constants are fixed at training and applied unchanged to every session.
+  - No identity embedding, no availability bit, no behavior.
+- **φ.** A shared MLP applied to every token: Linear(8→64), ReLU, Linear(64→64).
+- **Pooling.** Two pooled vectors, concatenated into R^320:
+  - the mean over neurons (64);
+  - PMA with K = 4 learned queries, 4 heads, Set Transformer MAB form (H = LN(S + MHA(S, h, h)), out = LN(H + rFF(H)), rFF 64→64→64) (4 × 64).
+- **Heads.** Linear(320→32) for the mean; Linear(320→32) for the log-variance.
+
+**Population-statistics baseline (`stats`).** The same CPIC on a fixed symmetric feature map. Per bin, 9 statistics of the activity across neurons:
+- mean;
+- SD;
+- quantiles 10/25/50/75/90;
+- fraction of units above their own train mean (x > 0);
+- synchrony: the mean pairwise product over i ≠ j.
+
+The statistics are standardized with training-pool train statistics. Then an MLP 9→64→64 (ReLU after each layer), and Linear(64→32) heads for the mean and log-variance.
+
+**Linear CPIC per session (`linear`, upper reference).** The §0.7 benchmark recipe (`fit_standard`, DCA init) on each evaluated session's own train split. It has its own read-in, so it is not a zero-shot method.
+
+**Critic-anchored adapter (`adapter`).** The comparator for gate (b). This is the Nov 9 critic-anchored alignment: a new linear read-in for the target, trained on its unlabeled train split against the frozen critic. Without correspondence, it starts from the WS3 selection under the **same** frozen critic as the `set` model it is compared with:
+1. Read-in family C Q S⁻¹P(x − m) + μ: the target's whitened top-32 PCs; C and μ from the `set` model's pooled source-train latents.
+2. 128 Haar draws (seed 20261123 + model seed), each scored on the same 8 × 512 target train windows; the best is kept.
+3. `fit_readin(critic_arm="pretrained")` for 10 epochs, initialized at that read-in.
+
+### 4. Training
+
+- `set` and `stats` are each trained once per seed on the 21-session pool.
+- Single-session minibatches of 512 (`cpic.multisession.pooled_epoch_batches`, the WS2 rule) for 10 epochs: 4,150 steps, as WS2 K = "all".
+- No DCA initialization (the encoders are nonlinear). `CPIC.fit`'s schedule for nonlinear encoders is used:
+  - critic only for epochs 0–2;
+  - then all parameters with a fresh Adam (lr 1e-3).
+- **Seeds:** 0, 1, 2 for `set`, `stats`, `linear` and `adapter`. The adapter uses the seed of its `set` model.
+- **No hyperparameter is searched.** Every size above is fixed here.
+
+### 5. Readouts (behavior only here)
+
+- **Held-out I_pred.** Mean-latent InfoNCE on the session's test split under the named critic. Seeded batches of 512, remainder dropped, as WS2 Amendment (2) item 7. The sampled-latent bound is recorded alongside.
+  - Evaluation set (1): each model's own critic.
+  - Unseen sets (2)–(4): the frozen pooled critic.
+- **Refit probe.** OLS decoders fit on the session's own train latents and scored on its test latents.
+  - Cursor velocity (primary): window 3, offsets 5/10/15, averaged over offsets.
+  - Re-standardized position: secondary.
+- **Frozen decoder.** The same OLS fit once on the pooled source-train latents of the 21 training sessions (designs built per session, then stacked), applied to each session's test latents.
+  - Across labs the cursor units and the task differ, so Perich frozen-decoder R² is reported but flagged.
+- **Few-shot.** The WS2 `few_shot` decoders, k ∈ {0.5, 1, 2, 5 min, full}, on:
+  - frozen `set` latents;
+  - frozen `stats` latents;
+  - raw units;
+  - target-fit PCA (d = 32).
+
+### 6. Statistics
+
+- **Unit of analysis: the session.** Seeds are averaged first. For each comparison, Δ(s) = mean over seeds of arm A minus mean over seeds of arm B.
+- **CI.** The 95% percentile bootstrap over sessions of mean Δ: 10,000 resamples, `numpy.random.default_rng(20261123)`.
+- Sign counts are reported, plus a two-sided Wilcoxon signed-rank test when n ≥ 10 (§0.6).
+
+### 7. Gates and decision rule
+
+**(a) Primary, evaluated first.** On evaluation set (1), 21 sessions, `set` − `stats`:
+- Δ_I: held-out I_pred under each model's own critic;
+- Δ_R: refit-probe velocity R².
+
+(a) **passes iff the 95% CI lower bound is > 0 for both** Δ_I and Δ_R.
+
+**(b) Zero-shot vs the adapter.** On evaluation set (2), 7 sessions:
+- Δ_b = zero-shot `set` held-out I_pred minus `adapter` held-out I_pred;
+- both on the target test split under the same frozen `set` critic.
+
+(b) **passes iff mean Δ_b ≥ 0.** Its CI is reported. The same quantity on sets (3) and (4) gives (b_Loco) and (b_Perich), with the same rule.
+
+**(c) Cost.** Measured by `ws8_set_encoder.py cost` alone on one A100:
+- source session `indy_20160418_01`, batch 512, factorized critic;
+- 300 joint-phase optimizer steps through the same loop, timed per step with `torch.cuda.synchronize`;
+- the median over steps 50–299.
+
+r_c = median step time of `set` / median step time of linear CPIC (`make_cpic` on the same units). The pooled runs take the same number of steps for every encoder, so r_c is also the training-time ratio on the same data. (c) **passes iff r_c ≤ 3.0.**
+
+**Verdict.**
+- WS8 is **worth pursuing iff (a), (b) and (c) all pass.**
+- If (a) fails, the verdict is "not worth pursuing", whatever (b) and (c) show. They are still reported.
+- (b_Loco) and (b_Perich) do not change the verdict. They set its scope: "extends to a second animal" and "extends to a second lab".
+
+| (a) | (b) | (c) | Reading |
+|---|---|---|---|
+| fail | any | any | Learned tokens add nothing over fixed population statistics. Stop WS8; populations without correspondence use the adapter. |
+| pass | fail | any | The set encoder learns more than population statistics, but zero-shot it does not reach a target read-in trained under the frozen critic. Possible next step: the set encoder as the adapter's starting point (new amendment). |
+| pass | pass | fail | Worth it scientifically, too slow as built. Engineering comes before scaling. |
+| pass | pass | pass | Worth pursuing. Next: train on Indy + Loco and test on Perich, under a new amendment. |
+
+### 8. Secondary endpoints (no decision; same Δ and CI form)
+
+| Δ | Readout | Sets |
+|---|---|---|
+| `set` − `stats` | Zero-shot held-out I_pred under each model's own frozen critic | (2), (3), (4) |
+| `set` − `stats` | Frozen-decoder velocity R² | (1)–(4) |
+| `set` − `stats` | Refit-probe velocity R² | (2), (3), (4) |
+| `set` − `stats` | Few-shot velocity R² at each k | (2), (3), (4) |
+| `set` − `adapter` | Refit-probe velocity R² | (2), (3), (4) |
+| `set` − `linear` | Held-out I_pred (own critics), refit velocity R² | (1)–(4): distance to the per-session upper reference |
+| `set` frozen − PCA, `set` frozen − raw units | Few-shot velocity R² at each k | (2), (3), (4) |
+
+The re-standardized position versions of every R² row are also reported.
+
+### 9. WS3 comparison
+
+The brief asks for WS3's critic-selected linear read-in on evaluation set (2) "where its results exist". WS3's sorted-unit targets are the 8 Nov 9 targets, and all 8 are in the WS2 source pool, so none of them is in set (2). The overlap is empty by construction.
+- The `adapter` arm (the WS3 selection, then critic-anchored training under the WS8 critic) is therefore the WS3-type comparator.
+- WS3's own records, where they exist, are shown side by side on its 8 targets. They are labeled "not like-for-like": those sessions are WS8 training sessions, and WS3 used a single-session source critic.
+
+### 10. Sizes
+
+| Job | Count | Notes |
+|---|---|---|
+| Training | 6 runs | `set`, `stats` × seeds 0–2 |
+| Evaluation | 24 runs | 6 models × 4 sets. The adapter runs only for `set` models |
+| `linear` reference | 177 runs | 59 sessions × 3 seeds |
+| Cost | 1 run | Gate (c) |
+
+### 11. Deviations from the brief
+
+- **History k = 0.** The plan writes tokens as x_{i,t−k..t} and leaves k open. k = 0 keeps the WS8 read-in per-bin, exactly like linear CPIC, so a `set` − `linear` or `set` − `stats` difference cannot come from a longer temporal receptive field: the critic alone scores time. Larger k needs a new amendment.
+- **Adapter definition.** Above. The brief names the adapter without fixing its initialization when no correspondence exists.
+- **Gate (b) on set (2).** It binds there because that is the cleanest no-correspondence test (same animal and array type, no correspondence assumed). Loco and Perich set the scope.
+
+## Amendment (2), Mon Nov 23, 2026: WS8 implementation details (before any WS8 main run)
+
+Nothing in the first WS8 amendment's sessions, arms, readouts, statistics, gates, thresholds or verdict table changes. This amendment records what the implementation fixed in §3 (Models) and what it left open. Rationale: `experiments/nov23/ws8/DESIGN.md` §6.
+
+**What has been run since the first amendment.** Code checks only. Nothing was trained on more than 2 sessions or for more than 1,020 steps:
+- **Unit tests**, on synthetic data.
+- **A 60-step pipeline check.** It ran every readout on `indy_20160407_02` (set 2), `loco_20170210_03` (set 3) and `sub-C_ses-CO-20131003` (set 4). Those were models that had barely trained (I_pred ≈ 0). The numbers were used only to see that the code runs.
+- **A 1,020-step training check** on two training-pool sessions (`indy_20160418_01`, `indy_20160419_01`), run for the encoder as first specified and for the corrected one (below).
+  - Readouts: training-loss history, latent SD across bins, and held-out I_pred on `indy_20160418_01`'s test split. That session is in evaluation set (1).
+  - Corrected `set`: train I_pred 3.82, held-out 3.04.
+  - `stats`: train 1.40, held-out 1.44.
+  - These are disclosed here. No choice below was made from them: the correction was fixed before this check, which only confirmed that training starts.
+- **Step timing on a shared login-node A100** (not the gate (c) measurement): `set` / linear ≈ 2.3–2.6.
+
+### 1. Change to §3: per-session normalization of the population summary (both WS8 arms)
+
+**Finding.** The `set` encoder as first specified does not train. Over 1,020 steps its latent SD across bins stayed ~0.001 and its train I_pred was 0.000 in every epoch. The `stats` baseline on the same data reached 1.40.
+
+**Cause.**
+- A mean over N neurons shrinks each neuron's fluctuation by about 1/√N.
+- The session-constant part of the pooled vector (which neurons were recorded, carried by the context) is ~100× larger than its bin-to-bin variation. Measured temporal SD: ~0.004 in the mean block, ~0.01 in the PMA block, against PMA feature means near 0.7.
+- So the latent noise (variance ≈ 1 at initialization) swamps the signal and the critic gets no gradient.
+
+**Rejected fix.** A fixed post-pooling standardization, with constants computed once at initialization. It produced a non-finite loss: the amplification goes stale once the features change.
+
+**Adopted fix: `SessionNorm`.** It sits directly after the symmetric summary, has no learned parameters, and is applied identically in both arms:
+- `set`: [mean; PMA] (320) → SessionNorm → linear heads.
+- `stats`: the 9 statistics → SessionNorm → MLP 9→64→64 → heads. This **replaces** the first amendment's fixed training-pool standardization of the 9 statistics, so the two arms differ only in how the summary is made.
+
+Statistics used:
+- **Training:** the mean and variance of each summary feature over the rows of the current call. Every training minibatch holds one session (512 windows × T bins), so these are that session's statistics.
+- **Every evaluation, including zero-shot on unseen sessions:** the session's own **train-split** statistics, computed with the frozen encoder.
+  - The test split is never used to normalize. Without train statistics the encoder raises.
+  - This is unlabeled, train-only normalization adaptation, the latent analog of §0.8 (each session centered with its own training means). "Zero-shot" in WS8 therefore means: no parameter is trained on the target, and the target's own unlabeled train split sets its centering (§0.8) and its summary normalization.
+- **eps:** 1e-8, below the summaries' real variances (~1e-6 to 1e-4).
+
+### 2. Numerics: canonical neuron order (`set` only)
+
+The `set` encoder sorts a session's neurons lexicographically by their context vector before pooling.
+- Pooling is order-invariant in exact arithmetic. The sort only makes the float32 sums order-independent; without it, SessionNorm amplifies rounding to ~1e-5.
+- Real context vectors are continuous, so ties do not occur.
+- The permutation-invariance test now holds at ≤ 1e-5 in float32 and ≤ 1e-10 in float64.
+
+### 3. Details the first amendment left open, now fixed
+
+- **Context features.**
+  - Fano factor: variance (ddof = 1) / mean of the raw 50 ms train counts of the kept units.
+  - Autocorrelation: computed on the re-centered preprocessed train signal.
+  - The raw counts are checked to reproduce the cached preprocessed train split before use.
+  - Cached once per session (`$CPIC_CACHE_DIR/ws8_context/`).
+- **Initialization.** PyTorch defaults, seeded by the run seed; PMA queries ~ N(0, 1/64).
+- **Adapter.**
+  - Its log-variance head starts at the seed's default initialization: the one `fit_readin` draws.
+  - Selection scores use the WS2 mean-latent bound on 8 × 512 train windows (seed = model seed).
+- **Gate (c).** Each timed step includes building that minibatch: gathering windows for linear CPIC; gathering plus token construction for `set` and `stats`. Timing uses `torch.cuda.synchronize`.
+- **Run structure.**
+  - Training and evaluation are separate jobs. Evaluation reads the saved model (`$SCRATCH/cpic-ws8-models`).
+  - Records: `ws8_training`, `ws8_set_encoder` (one per arm × seed × set), `ws8_linear`, `ws8_cost`; summary `ws8_summary.json`.
+  - Run counts unchanged: 6 + 24 + 177 + 1.
