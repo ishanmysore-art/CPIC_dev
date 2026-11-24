@@ -582,3 +582,63 @@ The brief asks for WS3's critic-selected linear read-in on evaluation set (2) "w
 - **History k = 0.** The plan writes tokens as x_{i,t−k..t} and leaves k open. k = 0 keeps the WS8 read-in per-bin, exactly like linear CPIC, so a `set` − `linear` or `set` − `stats` difference cannot come from a longer temporal receptive field: the critic alone scores time. Larger k needs a new amendment.
 - **Adapter definition.** Above. The brief names the adapter without fixing its initialization when no correspondence exists.
 - **Gate (b) on set (2).** It binds there because that is the cleanest no-correspondence test (same animal and array type, no correspondence assumed). Loco and Perich set the scope.
+
+## Amendment (2), Mon Nov 23, 2026: WS8 implementation details (before any WS8 main run)
+
+Nothing in the first WS8 amendment's sessions, arms, readouts, statistics, gates, thresholds or verdict table changes. This amendment records what the implementation fixed in §3 (Models) and what it left open. Rationale: `experiments/nov23/ws8/DESIGN.md` §6.
+
+**What has been run since the first amendment.** Code checks only. Nothing was trained on more than 2 sessions or for more than 1,020 steps:
+- **Unit tests**, on synthetic data.
+- **A 60-step pipeline check.** It ran every readout on `indy_20160407_02` (set 2), `loco_20170210_03` (set 3) and `sub-C_ses-CO-20131003` (set 4). Those were models that had barely trained (I_pred ≈ 0). The numbers were used only to see that the code runs.
+- **A 1,020-step training check** on two training-pool sessions (`indy_20160418_01`, `indy_20160419_01`), run for the encoder as first specified and for the corrected one (below).
+  - Readouts: training-loss history, latent SD across bins, and held-out I_pred on `indy_20160418_01`'s test split. That session is in evaluation set (1).
+  - Corrected `set`: train I_pred 3.82, held-out 3.04.
+  - `stats`: train 1.40, held-out 1.44.
+  - These are disclosed here. No choice below was made from them: the correction was fixed before this check, which only confirmed that training starts.
+- **Step timing on a shared login-node A100** (not the gate (c) measurement): `set` / linear ≈ 2.3–2.6.
+
+### 1. Change to §3: per-session normalization of the population summary (both WS8 arms)
+
+**Finding.** The `set` encoder as first specified does not train. Over 1,020 steps its latent SD across bins stayed ~0.001 and its train I_pred was 0.000 in every epoch. The `stats` baseline on the same data reached 1.40.
+
+**Cause.**
+- A mean over N neurons shrinks each neuron's fluctuation by about 1/√N.
+- The session-constant part of the pooled vector (which neurons were recorded, carried by the context) is ~100× larger than its bin-to-bin variation. Measured temporal SD: ~0.004 in the mean block, ~0.01 in the PMA block, against PMA feature means near 0.7.
+- So the latent noise (variance ≈ 1 at initialization) swamps the signal and the critic gets no gradient.
+
+**Rejected fix.** A fixed post-pooling standardization, with constants computed once at initialization. It produced a non-finite loss: the amplification goes stale once the features change.
+
+**Adopted fix: `SessionNorm`.** It sits directly after the symmetric summary, has no learned parameters, and is applied identically in both arms:
+- `set`: [mean; PMA] (320) → SessionNorm → linear heads.
+- `stats`: the 9 statistics → SessionNorm → MLP 9→64→64 → heads. This **replaces** the first amendment's fixed training-pool standardization of the 9 statistics, so the two arms differ only in how the summary is made.
+
+Statistics used:
+- **Training:** the mean and variance of each summary feature over the rows of the current call. Every training minibatch holds one session (512 windows × T bins), so these are that session's statistics.
+- **Every evaluation, including zero-shot on unseen sessions:** the session's own **train-split** statistics, computed with the frozen encoder.
+  - The test split is never used to normalize. Without train statistics the encoder raises.
+  - This is unlabeled, train-only normalization adaptation, the latent analog of §0.8 (each session centered with its own training means). "Zero-shot" in WS8 therefore means: no parameter is trained on the target, and the target's own unlabeled train split sets its centering (§0.8) and its summary normalization.
+- **eps:** 1e-8, below the summaries' real variances (~1e-6 to 1e-4).
+
+### 2. Numerics: canonical neuron order (`set` only)
+
+The `set` encoder sorts a session's neurons lexicographically by their context vector before pooling.
+- Pooling is order-invariant in exact arithmetic. The sort only makes the float32 sums order-independent; without it, SessionNorm amplifies rounding to ~1e-5.
+- Real context vectors are continuous, so ties do not occur.
+- The permutation-invariance test now holds at ≤ 1e-5 in float32 and ≤ 1e-10 in float64.
+
+### 3. Details the first amendment left open, now fixed
+
+- **Context features.**
+  - Fano factor: variance (ddof = 1) / mean of the raw 50 ms train counts of the kept units.
+  - Autocorrelation: computed on the re-centered preprocessed train signal.
+  - The raw counts are checked to reproduce the cached preprocessed train split before use.
+  - Cached once per session (`$CPIC_CACHE_DIR/ws8_context/`).
+- **Initialization.** PyTorch defaults, seeded by the run seed; PMA queries ~ N(0, 1/64).
+- **Adapter.**
+  - Its log-variance head starts at the seed's default initialization: the one `fit_readin` draws.
+  - Selection scores use the WS2 mean-latent bound on 8 × 512 train windows (seed = model seed).
+- **Gate (c).** Each timed step includes building that minibatch: gathering windows for linear CPIC; gathering plus token construction for `set` and `stats`. Timing uses `torch.cuda.synchronize`.
+- **Run structure.**
+  - Training and evaluation are separate jobs. Evaluation reads the saved model (`$SCRATCH/cpic-ws8-models`).
+  - Records: `ws8_training`, `ws8_set_encoder` (one per arm × seed × set), `ws8_linear`, `ws8_cost`; summary `ws8_summary.json`.
+  - Run counts unchanged: 6 + 24 + 177 + 1.
