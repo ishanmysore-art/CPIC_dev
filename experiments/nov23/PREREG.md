@@ -736,3 +736,38 @@ The `set` encoder sorts a session's neurons lexicographically by their context v
    - the registry guard stays in place.
 
    `session_roles.json` is not edited, because its draw must stay reproducible by `lockbox.py --check`. This amendment supersedes its `rule` text.
+
+## Amendment, Wed Nov 25, 2026: WS2c pooled linear controls (before any WS2c code or run)
+
+**Why this is added.**
+- WS2 (Gate C) showed that zero-shot transfer to unseen sessions rises with the number K of pooled source sessions.
+- The step-matched control showed that the gain comes from data diversity, not training length.
+- WS2 had no pooled *linear* arm. WS1 found that, from one source, zero-shot CPIC ≈ PCA ≈ DCA ≈ raw electrodes (electrode correspondence carries zero-shot transfer).
+- So WS2 cannot say whether its K-gain needs the CPIC objective, or whether any pooled linear representation, or simply a decoder fit on more days, gains as much.
+- WS2c answers this. It is decided after the WS2 results were seen, which is why it is a new dated amendment with its own rule and nothing in WS2's verdict changes.
+
+1. **Arms.** Each arm replaces only the representation; everything else is WS2's.
+   - `pca_pooled`: PCA (d = 32, full SVD) fit on the concatenated train splits of the K source sessions.
+   - `dca_pooled`: the DCA projection that WS2's `fit_pooled` computes as CPIC's initialization, reproduced exactly: `seed_everything(seed)`, then `DCA_init(list of source train arrays, T = 4, d = 32, n_init = 5)`. Latents are X·V. This is **CPIC before any training**, up to a constant offset that the decoder's intercept absorbs.
+   - `raw_pooled`: no representation; the decoder reads the 96 electrodes directly.
+2. **Everything else is WS2's, unchanged.**
+   - Sessions: `ws2_split.json`, the same subsets for each K, and the 7 evaluation sessions, which are never sources.
+   - Seeds: 0, 1, 2. PCA and raw are deterministic, so their three seeds are identical copies; they are kept so that every cell is averaged the same way.
+   - Preprocessing: the registry electrode representation with fixed coordinates and per-session centering.
+   - Readout: one frozen linear decoder per offset, fit on the pooled source train latents (`fit_pooled_decoders`), applied to each evaluation session's test split. Window 3, offsets 5/10/15. **Velocity R² is primary**; re-standardized position is secondary.
+   - Cells: seeds averaged within each subset, then subsets averaged, per (K, evaluation session).
+   - The CPIC values are WS2's existing `zero_shot` records. WS2 is not rerun.
+3. **Primary rule (P1), per baseline b ∈ {PCA, DCA, raw}.**
+   - At K = all, Δ_b = CPIC zero-shot − b zero-shot velocity R², per evaluation session.
+   - **"The CPIC objective adds over pooled b at scale"** iff Δ_b > 0 in **≥ 6 of 7** sessions. This mirrors WS2's gap rule.
+   - The exact two-sided sign test is reported. Wilcoxon is not used with 7 sessions (§0.6).
+4. **Secondary.**
+   - (S1) Each baseline's own K-curve, with WS2's blocked Spearman (ρ, 20,000 within-session permutations).
+   - (S2) Δ_b vs K with the same blocked Spearman: does CPIC's advantage grow with K?
+   - (S3) Everything above on re-standardized position R².
+5. **What each outcome means.**
+   - P1 fails for all three: WS2's gain is a pooling effect available to any linear map, and the CPIC objective is not needed for it.
+   - P1 fails for raw only: a decoder fit on more days explains the gain; no 32-d representation adds to it.
+   - P1 passes for PCA and raw, fails for DCA: the gain lives in DCA's predictive subspace, and CPIC training adds nothing beyond its initialization.
+   - P1 passes for all three: CPIC training adds to multi-session transfer beyond pooled linear statistics and its own initialization.
+6. **Compute.** CPU only: no network training, and the DCA fits use n_init = 5. Records go to `results/nov23/ws2c_linear_pooled/`, and existing records are never overwritten. Lockbox sessions are never loaded.
