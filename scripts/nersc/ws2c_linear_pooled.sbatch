@@ -22,4 +22,4 @@ mkdir -p logs/ws2c-linear
 uv sync -q --extra dca   # once, so 16 parallel `uv run`s do not race to sync the environment
 
 grep -v '^#' scripts/nersc/ws2c_linear_pooled_commands.txt | grep -v '^$' | nl -nrz -w3 | \
-  xargs -P 16 -L 1 bash -c 'n=$0; shift; echo "$*" > logs/ws2c-linear/cmd$n.log; "$@" >> logs/ws2c-linear/cmd$n.log 2>&1'
+  xargs -P 16 -L 1 bash -c 'n=$0; echo "$*" > logs/ws2c-linear/cmd$n.log; "$@" >> logs/ws2c-linear/cmd$n.log 2>&1'
