@@ -48,3 +48,28 @@ The CPIC numbers are WS2's existing zero-shot records. WS2 is not rerun, so CPIC
 | CPIC > all three | CPIC training adds to multi-session transfer beyond pooled linear statistics and its own initialization: the strongest form of the WS2 claim. |
 
 S2 (does CPIC's advantage over a baseline grow with K?) says whether the objective matters *more* as data grows.
+
+## Result (Wed Nov 25, 2026)
+
+Zero-shot velocity R² at K = all, mean of the 7 evaluation sessions:
+
+| arm | R² |
+|---|---|
+| CPIC | 0.116 |
+| pooled PCA | 0.109 |
+| pooled DCA (CPIC's initialization) | 0.114 |
+| pooled raw electrodes | 0.120 |
+
+P1, CPIC − b at K = all:
+
+| b | sessions positive | mean gap | sign p | verdict |
+|---|---|---|---|---|
+| PCA | 7/7 | +0.007 | 0.016 | **supported** |
+| DCA | 5/7 | +0.002 | — | not supported |
+| raw | 2/7 | −0.004 | — | not supported |
+
+Reading: the row "CPIC > PCA, ≤ DCA, ≤ raw" is not in the outcome table above. It combines two of its rows:
+- the gain lives in the predictive (DCA) subspace, so CPIC training adds nothing beyond its initialization;
+- a decoder on raw electrodes fit on more days gains as much.
+
+WS2's K-gain is a pooling effect available to any linear readout. Position R² (secondary) gives the same pattern. Full output: `results/nov23/ws2c_linear_pooled_summary.json`.
