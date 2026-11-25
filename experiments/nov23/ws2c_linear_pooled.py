@@ -224,7 +224,7 @@ def summarize(results_dir, split=None, json_out=None):
 # Commands
 # --------------------------------------------------------------------------------------------
 
-UV = "uv run --no-sync python experiments/nov23/ws2c_linear_pooled.py run"
+UV = "uv run --extra dca python experiments/nov23/ws2c_linear_pooled.py run"
 
 
 def nersc_commands(split, out="results/nov23"):
