@@ -11,6 +11,13 @@ What it does
     critic-refinement arms, few-shot decoding, pooled-critic bound.
   * Writes one record per seed (experiment "ws2_lockbox"). Existing records are never
     overwritten, so the evaluation cannot be silently repeated.
+  * Method-freeze amendment (PREREG, Thu Nov 26):
+      - the seed-0 record also scores the pooled linear comparisons (pooled PCA and pooled raw
+        electrodes, WS2c's code, fit once on the 21 sources; they are deterministic);
+      - every record flags a "degenerate test segment" (test/train cursor-velocity SD < 0.5),
+        which is left out of the sign counts and reported;
+      - the summary applies the amendment's rules L1-L3 (>= ceil(0.75 n) of n valid sessions,
+        exact two-sided sign test).
 
 Guards (both required):
   * environment variable CPIC_LOCKBOX_UNLOCKED=1 (the registry refuses lockbox sessions without it)
@@ -46,6 +53,34 @@ from cpic.results import load_records, make_record, result_exists, write_record 
 EXPERIMENT = "ws2_lockbox"
 CONFIRM_FLAG = "--i-confirm-final-recipe-is-frozen"
 ROLES_PATH = HERE / "session_roles.json"
+LINEAR_ARMS = ("pca_pooled", "raw_pooled")   # freeze amendment §2 (the user's choice after WS2c)
+LINEAR_SEED = 0                              # deterministic arms: fit and scored once, in this seed's record
+DEGENERATE_SD_RATIO = 0.5                    # freeze amendment §3
+CONTROLS = ("refine_random", "refine_fresh", "refine_pretrained_shuffled")
+FRACTION = 0.75                              # freeze amendment §4: m = ceil(0.75 n)
+
+
+def velocity_sd_ratio(session):
+    """SD(test cursor velocity) / SD(train cursor velocity): readout validity only (amendment §3)."""
+    v = ws2.session_targets(session)[ws2.PRIMARY]
+    return float(np.std(v["test"]) / np.std(v["train"]))
+
+
+def linear_target_metrics(sources, targets, X_src):
+    """Freeze amendment §2: pooled PCA and pooled raw electrodes with WS2's frozen pooled decoder."""
+    import ws2c_linear_pooled as ws2c
+    reps = ws2c.build_representations([X_src[n]["train"] for n in sources], LINEAR_SEED, arms=LINEAR_ARMS)
+    # Behavior enters only here, after every representation is fixed.
+    Y_src = {n: ws2.session_targets(sources[n]) for n in sources}
+    out = {n: {} for n in targets}
+    for arm, f in reps.items():
+        decoders = ws2.fit_pooled_decoders([f(X_src[n]["train"]) for n in sources],
+                                           [{r: Y_src[n][r]["train"] for r in ws2.READOUTS} for n in sources])
+        for n, t in targets.items():
+            Y = ws2.session_targets(t)
+            out[n][arm] = {"frozen_pooled_decoder": ws2c.score_decoders(
+                decoders, f(ws2.neural(t)["test"]), {r: Y[r]["test"] for r in ws2.READOUTS})}
+    return out
 
 
 class LockboxNotUnlocked(PermissionError):
@@ -64,7 +99,7 @@ def check_unlocked(confirmed):
 
 
 def run_one(seed, *, out_dir, model_dir=None, device="cpu", cfg=ws2.BENCHMARK, confirmed=False,
-            split=None, prep=ws2.PREP):
+            split=None, prep=ws2.PREP, fewshot_minutes=ws2.FEWSHOT_MINUTES):
     check_unlocked(confirmed)
     split = ws2.load_split() if split is None else split
     source_rid = ws2.run_id("all", 0, seed)
@@ -108,17 +143,32 @@ def run_one(seed, *, out_dir, model_dir=None, device="cpu", cfg=ws2.BENCHMARK, c
         if name not in targets:
             continue
         target_metrics[name], t = ws2.evaluate_target(pooled, decoders, targets[name], cfg, seed, device,
-                                                      100 + i)
+                                                      100 + i, fewshot_minutes=fewshot_minutes)
         timings.update({f"{name}/{k}": v for k, v in t.items()})
         zs = target_metrics[name]["zero_shot"]["frozen_pooled_decoder"][ws2.PRIMARY]["r2_mean"]
         print(f"  LOCKBOX {name}: zero-shot velocity R² {zs:+.3f}", flush=True)
 
+    validity = {}
+    for name in target_metrics:
+        r = velocity_sd_ratio(targets[name])
+        validity[name] = {"velocity_sd_ratio": r, "degenerate_test_segment": bool(r < DEGENERATE_SD_RATIO)}
+
+    linear_arms = []
+    if int(seed) == LINEAR_SEED:
+        t0 = time.perf_counter()
+        linear = linear_target_metrics(sources, {n: targets[n] for n in target_metrics}, X_src)
+        for name, arms in linear.items():
+            target_metrics[name].update(arms)
+        linear_arms = list(LINEAR_ARMS)
+        timings["linear_arms_s"] = time.perf_counter() - t0
+
     config = {"k": "all", "subset": 0, "seed": int(seed), "variant": "standard", "model_path": str(model_path),
               "factorized_critic": True, "source_run_id": source_rid, "prep": prep.key_dict(),
-              "lockbox_roles_seed": json.loads(ROLES_PATH.read_text())["seed"]}
+              "lockbox_roles_seed": json.loads(ROLES_PATH.read_text())["seed"],
+              "linear_arms": linear_arms, "degenerate_sd_ratio": DEGENERATE_SD_RATIO}
     record = make_record(EXPERIMENT, rid, config,
                          {"targets": target_metrics, "excluded_sessions": excluded,
-                          "primary_readout": ws2.PRIMARY},
+                          "validity": validity, "primary_readout": ws2.PRIMARY},
                          sessions={"source": list(sources), "target": list(target_metrics)},
                          splits={n: s["splits"] for n, s in targets.items()}, timings=timings)
     path = write_record(record, out_dir)
@@ -150,7 +200,87 @@ def summarize_lockbox(box_records, dev_records):
         out[part]["mean_zero_shot"] = float(np.mean(list(z.values()))) if z else float("nan")
         out[part]["mean_refined"] = float(np.mean(list(r.values()))) if r else float("nan")
     out["few_shot_lockbox"] = ws2.fewshot_table(box_records)
+    out["rules"] = freeze_rules(box_records)
     return out
+
+
+# --------------------------------------------------------------------------------------------
+# Freeze amendment §4: decision rules L1-L3
+# --------------------------------------------------------------------------------------------
+
+def arm_r2(records, arm, readout):
+    """{session: seed-mean R²} of one arm, over the records that contain it."""
+    values = {}
+    for rec in records:
+        for name, t in rec["metrics"]["targets"].items():
+            if arm in t:
+                values.setdefault(name, []).append(t[arm]["frozen_pooled_decoder"][readout]["r2_mean"])
+    return {n: float(np.mean(v)) for n, v in values.items()}
+
+
+def degenerate_sessions(records):
+    flags = {}
+    for rec in records:
+        for name, v in rec["metrics"].get("validity", {}).items():
+            flags[name] = flags.get(name, False) or bool(v["degenerate_test_segment"])
+    return flags
+
+
+def sign_count(deltas):
+    from scipy.stats import binomtest
+    n = len(deltas)
+    pos = int(sum(d > 0 for d in deltas.values()))
+    m = int(np.ceil(FRACTION * n))
+    return {"n_positive": pos, "n_sessions": n, "min_positive_required": m,
+            "mean_delta": float(np.mean(list(deltas.values()))) if n else float("nan"),
+            "sign_test_p": float(binomtest(pos, n, 0.5).pvalue) if n else float("nan"),
+            "verdict": (pos >= m) if n else None}
+
+
+def sign_rule(deltas, degenerate):
+    """The amendment's rule on valid sessions; the count with every session is printed alongside."""
+    valid = {s: d for s, d in deltas.items() if not degenerate.get(s, False)}
+    on_valid = sign_count(valid)
+    return {"delta": deltas, "valid_sessions": on_valid, "all_sessions": sign_count(deltas),
+            "excluded_degenerate": sorted(set(deltas) - set(valid)), "verdict": on_valid["verdict"]}
+
+
+def freeze_rules(records):
+    degenerate = degenerate_sessions(records)
+    out = {"degenerate": degenerate,
+           "velocity_sd_ratio": {n: v["velocity_sd_ratio"] for rec in records
+                                 for n, v in rec["metrics"].get("validity", {}).items()}}
+    for readout in (ws2.PRIMARY, ws2.SECONDARY):
+        zs = arm_r2(records, "zero_shot", readout)
+        refined = arm_r2(records, "refine_pretrained", readout)
+        rules = {"L1_zero_shot_positive": sign_rule(zs, degenerate),
+                 "L2_refined_vs_zero_shot": sign_rule({n: refined[n] - zs[n] for n in zs if n in refined},
+                                                      degenerate)}
+        for c in CONTROLS:
+            ctrl = arm_r2(records, c, readout)
+            rules[f"L2_refined_vs_{c}"] = sign_rule({n: refined[n] - ctrl[n] for n in refined if n in ctrl},
+                                                    degenerate)
+        for b in LINEAR_ARMS:
+            base = arm_r2(records, b, readout)
+            if base:
+                rules[f"L3_cpic_vs_{b}"] = sign_rule({n: zs[n] - base[n] for n in zs if n in base}, degenerate)
+                rules[f"L3_cpic_vs_{b}"]["mean_baseline"] = float(np.mean(list(base.values())))
+        out[readout] = rules
+    return out
+
+
+def print_rules(rules):
+    flagged = [n for n, f in rules["degenerate"].items() if f]
+    print(f"degenerate test segments (velocity SD ratio < {DEGENERATE_SD_RATIO}): {flagged or 'none'}")
+    for readout in (ws2.PRIMARY, ws2.SECONDARY):
+        role = "PRIMARY" if readout == ws2.PRIMARY else "secondary, no verdict"
+        print(f"\n## {readout} ({role})")
+        for name, r in rules[readout].items():
+            v, a = r["valid_sessions"], r["all_sessions"]
+            verdict = "n/a" if v["verdict"] is None else ("SUPPORTED" if v["verdict"] else "not supported")
+            print(f"{name}: {v['n_positive']}/{v['n_sessions']} positive (need {v['min_positive_required']}), "
+                  f"mean {v['mean_delta']:+.4f}, sign p {v['sign_test_p']:.3g} -> {verdict}"
+                  f" | all sessions: {a['n_positive']}/{a['n_sessions']}")
 
 
 def summarize(out_dir):
@@ -167,7 +297,9 @@ def summarize(out_dir):
               f"refinement gain > 0 in {p['n_gain_positive']}/{p['n_sessions']} sessions")
     for name in sorted(s["lockbox"]["zero_shot"]):
         print(f"    {name}: zero-shot {s['lockbox']['zero_shot'][name]:+.3f}  "
-              f"refined {s['lockbox']['refined'].get(name, float('nan')):+.3f}")
+              f"refined {s['lockbox']['refined'].get(name, float('nan')):+.3f}  "
+              f"velocity SD ratio {s['rules']['velocity_sd_ratio'].get(name, float('nan')):.2f}")
+    print_rules(s["rules"])
     path = Path(out_dir) / EXPERIMENT / "lockbox_summary.json"
     path.write_text(json.dumps(s, indent=1))
     print(f"-> {path}")
