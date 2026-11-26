@@ -771,3 +771,58 @@ The `set` encoder sorts a session's neurons lexicographically by their context v
    - P1 passes for PCA and raw, fails for DCA: the gain lives in DCA's predictive subspace, and CPIC training adds nothing beyond its initialization.
    - P1 passes for all three: CPIC training adds to multi-session transfer beyond pooled linear statistics and its own initialization.
 6. **Compute.** CPU only: no network training, and the DCA fits use n_init = 5. Records go to `results/nov23/ws2c_linear_pooled/`, and existing records are never overwritten. Lockbox sessions are never loaded.
+
+## Amendment, Thu Nov 26, 2026: method freeze and lockbox evaluation plan (before any lockbox code change or run)
+
+This is step (a) of the Tue Nov 24 schedule amendment. It names the final recipe and fixes, before any lockbox session is loaded, everything the one-time lockbox evaluation reports and how each number is judged. No lockbox session has been loaded, cached or evaluated as of this commit.
+
+### 1. The frozen recipe
+
+- **Model.** WS2's K = "all" CPIC: the benchmark config (§0.7), one shared read-in over all 96 M1 electrodes (fixed coordinates, per-session centering, §0.8), single-session minibatches, DCA initialization on the list of source train arrays, the factorized critic path that every WS2 run used.
+- **Sources.** The 21 sessions of `ws2_split.json` → K = "all", subset 0.
+- **Instances.** The three models already trained and saved by `ws2_scaling.py run` on Mon Nov 23 (`$SCRATCH/cpic-ws2-models/ws2_scaling/Kall_sub0_seed{0,1,2}.pt`). The lockbox evaluation never trains a source model.
+- **Decoders.** WS2's frozen pooled decoders (`fit_pooled_decoders` on pooled source train latents; window 3, offsets 5/10/15), refit deterministically from the frozen model and the source sessions.
+- **Adaptation.** The method is `refine_pretrained`: the read-in refined on the target's unlabeled train split against the frozen pooled critic (`ws2_scaling.evaluate_target`, unchanged). Its controls are WS2's: `refine_random`, `refine_fresh`, `refine_pretrained_shuffled`.
+- **Not in the recipe, and why** (each decided on dev data with the pre-registered rules):
+  - per-session read-ins (WS2b: no gain at K = all, worse at K = 4);
+  - mixed-session minibatches (WS2 ablation: no transfer gain);
+  - dropout training (WS4: not supported on any dataset);
+  - WS3 critic-selected alignment (Gate B not supported);
+  - the WS8 set encoder (gate a failed).
+
+### 2. Arms evaluated on the lockbox
+
+- The four WS2 arms above, plus WS2's few-shot decoding and pooled-critic bound, exactly as `evaluate_target` computes them for the dev evaluation sessions.
+- **Two pooled linear comparisons**, decided by the user on Thu Nov 26 after WS2c:
+  - `pca_pooled`: PCA (d 32) on the concatenated train splits of the 21 sources;
+  - `raw_pooled`: the 96 electrodes, no representation.
+  - Each uses the same frozen pooled-decoder procedure, fit on its own pooled source train latents. Both are deterministic, so each is fit once and scored once. The code is WS2c's (`ws2c_linear_pooled.build_representations`), unchanged.
+- Pooled DCA is not added. WS2c found CPIC ≈ its DCA initialization on dev; the lockbox comparisons are the two the user chose.
+
+### 3. Validity of a session's test segment (behavior used only to check the readout)
+
+- **The problem, found on dev and replication data before this amendment:** in `loco_20170216_02` the cursor barely moves in the test segment (test/train cursor-velocity SD 0.08), and R² against a near-constant target is meaningless (−47).
+- **The rule.** For each lockbox session, r = SD(test velocity) / SD(train velocity), with the WS2 preprocessing. A session with **r < 0.5** is flagged "degenerate test segment".
+  - It is reported in every table, with its r.
+  - It is left out of the sign counts below, which are then also printed with it included.
+- **Why 0.5.** Across the 28 Indy dev sessions r is 0.74–1.24, and across the 8 other Loco targets 0.61–1.06. The threshold was set from those values only.
+- This uses behavior to decide whether a readout is measurable, never to fit, select or adapt anything, so §0.1 is respected.
+
+### 4. Decision rules (sessions as units, seeds averaged first, primary readout frozen velocity R²)
+
+Let n be the number of valid lockbox sessions (9 unless §3 flags one) and m = ⌈0.75 n⌉ (7 of 9). This is §1's 75% fraction; with n < 10, Wilcoxon is not used (§0.6) and the exact two-sided sign test is reported for every count.
+
+- **L1, zero-shot transfer (Gate C's headline).** Zero-shot R² > 0 in ≥ m sessions.
+  - Also reported: the lockbox mean next to the dev K = all mean (0.116), as the dev-to-lockbox generalization gap.
+- **L2, refinement.** `refine_pretrained` − `zero_shot` > 0 in ≥ m sessions; and `refine_pretrained` − c > 0 in ≥ m sessions for each control c ∈ {`refine_random`, `refine_fresh`, `refine_pretrained_shuffled`}. Each comparison gets its own verdict.
+- **L3, pooled linear comparisons (WS2c on untouched sessions).** For b ∈ {`pca_pooled`, `raw_pooled`}: CPIC zero-shot − b > 0 in ≥ m sessions.
+  - The dev predictions, from WS2c: supported against PCA (7/7, +0.007); not supported against raw (2/7, −0.004).
+  - L3 failing against raw confirms WS2c: the K-gain is pooling, not the objective. L3 passing against raw would contradict WS2c, and both would be reported.
+- **Secondary (no verdict):** every rule above on re-standardized position R²; the few-shot curve; the pooled-critic bound.
+
+### 5. Procedure
+
+1. This amendment is committed first.
+2. `lockbox_eval.py` gains the §2 linear arms, the §3 flag and the §4 summary, tested on fake sessions only. That is committed and synced to NERSC.
+3. The user gives the go-ahead. Then the three seeds run once, with `CPIC_LOCKBOX_UNLOCKED=1` and `--i-confirm-final-recipe-is-frozen`. Records are never overwritten.
+4. The summary is written and reported whatever it shows (§0.3). After this, no method change may be evaluated on the lockbox.
