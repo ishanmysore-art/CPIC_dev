@@ -276,7 +276,11 @@ Job 61873746, 9/9 targets × 3 seeds complete. Summary: `results/nov23/ws5/loco_
 | `zero_shot_target_norm` | 6/9 (p 0.51) | 6/9 (p 0.51) |
 | `refine_pretrained_shuffled` | 8/9 (p 0.04) | 6/9 (p 0.51) |
 
-- **One session is numerically broken.** `loco_20170216_02` has zero-shot velocity R² −47 and refined −91. It accounts for every velocity failure against the fresh and shuffled controls. It is *not* excluded: the rule is "every session" and no exclusion rule was pre-registered. It needs a diagnosis (data or preprocessing) before anything is said about it.
+- **One session is numerically broken.** `loco_20170216_02` has zero-shot velocity R² −47 and refined −91. It accounts for every velocity failure against the fresh and shuffled controls. It is *not* excluded: the rule is "every session" and no exclusion rule was pre-registered.
+  - **Diagnosis (Thu Nov 26, post hoc):** the cursor barely moves in this session's test segment, the last 20%, about 9 minutes. Its test-split velocity SD is 2.5 against 31 in training (ratio 0.08). Median test speed is 0.02, and the 99th percentile is 1.0, against 192 in training.
+  - R² against a near-constant target divides by almost zero, hence −47. The neural data are normal: the largest test/train channel SD ratio is 1.22, inside the range of the other sessions.
+  - It is a property of the recording, not of preprocessing or the model.
+  - For comparison, the ratio in the other 8 Loco targets is 0.61–1.06, and in all 28 Indy development sessions 0.74–1.24 (WS2 preprocessing).
 - **The WS5 rule fails without it too.** Refinement is worse than zero-shot in `loco_20170214_02` and `loco_20170217_02` (velocity −0.06 and −0.05).
 - **Loco transfer barely works at all.** Zero-shot velocity R² is at most +0.011 in every session, and refined at most +0.053. Refinement beats the controls near the floor.
 - Read against §3's outcome table, and only descriptively with the broken session set aside, the pattern is "core pass, WS5 fail": the source critic beats other critics, but refinement does not reliably improve on zero-shot.
