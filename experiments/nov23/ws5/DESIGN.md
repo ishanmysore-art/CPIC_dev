@@ -260,3 +260,27 @@ These write `results/nov23/ws5/{predictor,loco,mechanism}_summary.json`.
 - Loco tests replication across animals *within the same lab, task and array type*. It does not test across datasets; that is WS4 on Perich–Miller.
 - The predictor test is within one source session. A readiness score that works for `indy_20160627_01` might not work for other sources.
 - 5c correlations across ~27 sessions, with many readouts, are hypothesis-generating. No multiple-comparison correction is applied, so none of them should be reported as a finding without a new pre-registration.
+
+---
+
+## 7. 5b result (Thu Nov 26, 2026): Gate 3 does not replicate on Loco
+
+Job 61873746, 9/9 targets × 3 seeds complete. Summary: `results/nov23/ws5/loco_summary.json`.
+
+**Verdict: FAIL, under both the Nov 9 core rule and the WS5 rule, in both readouts.** Sign counts, `refine_pretrained` − control:
+
+| control | velocity (primary) | position (secondary) |
+|---|---|---|
+| `refine_random` | 9/9 (p 0.004) | 9/9 (p 0.004) |
+| `refine_fresh` | 8/9 (p 0.04) | 8/9 (p 0.04) |
+| `zero_shot_target_norm` | 6/9 (p 0.51) | 6/9 (p 0.51) |
+| `refine_pretrained_shuffled` | 8/9 (p 0.04) | 6/9 (p 0.51) |
+
+- **One session is numerically broken.** `loco_20170216_02` has zero-shot velocity R² −47 and refined −91. It accounts for every velocity failure against the fresh and shuffled controls. It is *not* excluded: the rule is "every session" and no exclusion rule was pre-registered. It needs a diagnosis (data or preprocessing) before anything is said about it.
+- **The WS5 rule fails without it too.** Refinement is worse than zero-shot in `loco_20170214_02` and `loco_20170217_02` (velocity −0.06 and −0.05).
+- **Loco transfer barely works at all.** Zero-shot velocity R² is at most +0.011 in every session, and refined at most +0.053. Refinement beats the controls near the floor.
+- Read against §3's outcome table, and only descriptively with the broken session set aside, the pattern is "core pass, WS5 fail": the source critic beats other critics, but refinement does not reliably improve on zero-shot.
+- **Predictor test (descriptive, n = 9):** no positive relation. Critic bound vs zero-shot R²: ρ −0.17 (velocity), −0.45 (position).
+- **5c on Loco** (`mechanism_summary.json`): the ablation and workspace-shift readouts are dominated by the broken session (ablation changes of +0.3 to +4.8 R²). They are not interpretable until it is diagnosed.
+
+Consequence, per §3: the Indy Gate 3 result is downgraded from "a property of CPIC transfer" to "a property of this array/animal pair". The remedy §3 names is a multi-session source (WS2-style) for Loco.

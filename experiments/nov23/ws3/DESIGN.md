@@ -204,3 +204,72 @@ PYTHONPATH=src uv run python experiments/nov23/ws3_alignment.py summarize result
   - about 20–30 rotation refinements of 600 steps (primary and top-k arms, oracle, nearest candidate);
   - one 300-step gain stage per arm.
 - A side-test run does 8 starts × 10 inits × 2 critics × 600 steps and is the longest job.
+
+## 8. Result (Thu Nov 26, 2026)
+
+All 57 runs finished (job 61873767, 15 array tasks, every one exit 0). Summary: `results/nov23/ws3_summary.json`. All numbers are medians over runs unless marked.
+
+### 8.1 Gate B: NOT SUPPORTED
+
+Overlap 0, M = 128, rotation stage, direct latent R² (seed medians per partition):
+
+| partition | method (`pretrained_M128`) | random-critic selector |
+|---|---|---|
+| 0 | −1.62 | −1.61 |
+| 1 | −1.47 | −1.30 |
+| 2 | −1.35 | −1.36 |
+
+- 0/3 partitions reach 0.8. The random-critic selector is below 0.5 everywhere.
+- Secondary top-k (`pretrained_M128_top4`): −0.35, −0.46, −0.46 vs its random control −0.63, −1.29, −1.05. Not supported.
+- Secondary gain stage: not supported.
+
+### 8.2 The oracle check (§5): the 0.8 threshold was out of the family's reach
+
+The best rotation, computed from the true source latents (Q*), gives:
+
+| setting | oracle direct R² |
+|---|---|
+| synthetic Lorenz | 0.805 |
+| pseudo, overlap 0 | −0.198 |
+| pseudo, overlap 0.5 | 0.407 |
+| pseudo, overlap 1 | 0.699 |
+
+- At overlap 0, no rotation of the target's whitened top-32 PCs reproduces the source latents. Even at overlap 1, with the same units, the ceiling is 0.70.
+- §5's row "Oracle ceiling < 0.8" applies: the target's PCs do not span the source's predictive subspace. This is a limit of the read-in family, not a measurement of the critic.
+- Gate B as written could not pass whatever the critic did. The verdict stands as pre-registered. This is its reason, recorded; it is not a rescue.
+
+### 8.3 What the critic does, measured against the ceiling (secondary)
+
+- **It recognizes the truth.** Q* scores above 100% of the 128 draws under the pretrained critic in every setting. Under the random critic: 24% (synthetic), 90%, 3% and 98% (overlaps 0, 0.5, 1).
+- **It cannot rank raw starts.** At d = 32 no draw lies within 60° per plane of Q*: the base rate is 0 in the pseudo-populations and 0.02 in the synthetic setting. The best-scoring start is no closer to Q* than a random one (mean angle about 90°). At overlap 0, the primary arm equals the random-critic selector.
+- **Refine-then-select (top-4) gets near the ceiling where units are shared:**
+  - overlap 0.5: direct R² 0.32–0.36 vs oracle 0.39; frozen velocity R² 0.06–0.08 vs oracle 0.085;
+  - overlap 1: M = 8 and M = 32 top-4 reach 0.69 vs oracle 0.70, but M = 128 top-4 gets −0.11 and the primary M = 128 arm −0.39, so more candidates is not reliably better;
+  - overlap 0: −0.25 to −0.46 vs oracle −0.21, with mean angle 63–83° to Q* vs 34° for the refined oracle.
+- **An identifiability limit at overlap 0.** Refined top-4 arms reach about the oracle's refined bound (0.93 vs 0.96 nats) at 63–83° from Q*. The critic's bound has near-equal optima far apart, so it cannot tell them apart.
+- **Synthetic Lorenz** (3 runs, ceiling 0.805): random selection (M = 1) reached the ceiling (median 0.80). The critic-selected M = 128 got 0.70. The top-4 arms landed on the Lorenz-symmetric copy (symmetric R² 0.79), which §5 counts as "right up to an unresolvable symmetry". Selection did not help even where the ceiling is reachable.
+
+### 8.4 Sorted-unit sessions (8 Nov 9 targets; frozen velocity R², rotation stage, seed means)
+
+- Every arm is at most +0.008 in every session. The target PCA refit ceiling is +0.03 to +0.14.
+- `pretrained_M128` vs `pretrained_M1`: 2/8 positive (p 0.29). vs `random_M128`: 1/8 (p 0.07).
+- `pretrained_M128_top4` vs `pretrained_M1`: 8/8 (p 0.008). vs `random_M128_top4`: 7/8 (p 0.07).
+- Refine-then-select is consistently less bad, but no arm gives a usable zero-shot decoder without correspondence.
+
+### 8.5 Side test (180° hypothesis): NOT SUPPORTED
+
+| start | pretrained critic recovers | random critic recovers |
+|---|---|---|
+| one plane at 150°, 165°, 180° | 100%, 100%, 100% | 0% |
+| all planes at 120°, 150°, 180° | 0% (none converge to −z) | 0% |
+| one reflection | 100% | 0% |
+| Haar, det +1 / det −1 | 62% / 36% | — |
+
+- A single near-180° plane does not cause failure. Failures come from starts that are far away in many planes, and the determinant matters (62% vs 36%).
+- Caveat: the pre-registered "recovered" criterion (direct R² ≥ 0.9) tolerates one plane left wrong. The reflection and one-plane-180° runs end with a plane at 169–180° and still count as recovered. So "recovered" means "behaviorally recovered up to one plane".
+
+### 8.6 Notes and consequence
+
+- The random-critic **gain** stage diverges (direct R² −30 to −70). Its rotation stage is the fair control, and it is the one Gate B uses.
+- §5's next step for "oracle ceiling < 0.8" is full read-in refinement from the selected start, or more PCs. Neither is in the method freeze. **WS3 contributes no alignment method to the lockbox evaluation.**
+- With WS8 also negative, the project has no working aligner without electrode correspondence. The critic's demonstrated value stays within one array with correspondence: WS1 refinement and the WS5a predictor.
