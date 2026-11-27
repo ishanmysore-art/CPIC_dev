@@ -826,3 +826,34 @@ Let n be the number of valid lockbox sessions (9 unless §3 flags one) and m = �
 2. `lockbox_eval.py` gains the §2 linear arms, the §3 flag and the §4 summary, tested on fake sessions only. That is committed and synced to NERSC.
 3. The user gives the go-ahead. Then the three seeds run once, with `CPIC_LOCKBOX_UNLOCKED=1` and `--i-confirm-final-recipe-is-frozen`. Records are never overwritten.
 4. The summary is written and reported whatever it shows (§0.3). After this, no method change may be evaluated on the lockbox.
+
+### 6. Result, Thu Nov 26, 2026 (the one-time lockbox evaluation, reported as it came out)
+
+- **Run.** Slurm job 62051468, GPU shared QOS, 21 min, exit 0. Seed 0 ran first, then seeds 1 and 2. Each seed record holds the NERSC checkout commit `d1e389b`, marked dirty, because the code is synced with rsync. Before submission, the 11 files the run depends on were checksum-identical to `32f4238`. Records: `results/nov23/ws2_lockbox/lockbox_Kall_sub0_seed{0,1,2}.json` and `lockbox_summary.json`.
+- **Validity (§3).** One session is flagged: `indy_20160426_01`, r = 0.31 (zero-shot velocity R² −1.03). The other eight have r 0.88–1.13. So n = 8 and m = 6.
+- **Every verdict is the same with the flagged session included** (n = 9, m = 7).
+
+| rule (velocity, primary) | valid sessions | mean Δ | sign p | verdict | incl. flagged |
+|---|---|---|---|---|---|
+| L1 zero-shot > 0 | 7/8 | +0.093 | 0.070 | SUPPORTED | 7/9 |
+| L2 refined vs zero-shot | 8/8 | +0.012 | 0.008 | SUPPORTED | 8/9 |
+| L2 refined vs `refine_random` | 7/8 | +0.060 | 0.070 | SUPPORTED | 8/9 |
+| L2 refined vs `refine_fresh` | 8/8 | +0.008 | 0.008 | SUPPORTED | 9/9 |
+| L2 refined vs `refine_pretrained_shuffled` | 7/8 | +0.015 | 0.070 | SUPPORTED | 7/9 |
+| L3 CPIC vs `pca_pooled` | 7/8 | +0.006 | 0.070 | SUPPORTED | 7/9 |
+| L3 CPIC vs `raw_pooled` | 2/8 | −0.005 | 0.289 | NOT SUPPORTED | 3/9 |
+
+- **The rules are counts.** With n = 8, the exact sign test cannot go below 0.070 for 7/8. Only the two 8/8 comparisons have p < 0.05.
+- **Generalization gap (L1).** The lockbox zero-shot mean is +0.093 on the 8 valid sessions, against +0.116 on the 7 dev sessions: a gap of −0.023. With the flagged session included, the lockbox mean is −0.031.
+- **L3 matches the WS2c dev prediction exactly.** Against PCA: 7/7 and +0.007 on dev; 7/8 and +0.006 here. Against raw: 2/7 and −0.004 on dev; 2/8 and −0.005 here. The K-gain is pooling, not the CPIC objective. On untouched sessions, CPIC is slightly better than pooled PCA and slightly worse than pooled raw electrodes.
+- **The one valid L1 failure.** `indy_20170124_01` has zero-shot −0.055 and refined −0.053, with r 0.92, so its test segment is normal. It is also the single loss against `refine_random` and against `refine_pretrained_shuffled`. It is not near the edge of the source date range: sources include 20170127 and 20170131.
+- **Secondary (no verdict).**
+  - **Re-standardized position.** L1 7/8 (+0.21). L2: 7/8 against each of the four comparisons. L3 against PCA 6/8 (+0.012); against raw 6/8 (+0.001).
+  - **Pooled-critic bound (nats, seeds averaged).** 1.79–2.15 in the 7 sessions where transfer worked. 1.27 in the flagged session. **0.57 in `indy_20170124_01`.** The lowest bound is the session where zero-shot transfer failed. This is descriptive and matches the WS5a predictor; no lockbox rule was written for it.
+  - **Few-shot curve.** The summary's means include the flagged session, so they are dominated by it (full data: CPIC −0.006, PCA +0.015, raw −0.025). On the 8 valid sessions, seeds averaged (CPIC / PCA / raw):
+    - 0.5 min: −0.08 / −0.06 / −0.58
+    - 2 min: +0.10 / +0.11 / +0.05
+    - full: +0.14 / +0.15 / +0.15
+
+    CPIC latents need no more labels than PCA, and they are not better with labels. Raw electrodes catch up by 5 min.
+- **The lockbox is now spent.** No method change may be evaluated on it.
