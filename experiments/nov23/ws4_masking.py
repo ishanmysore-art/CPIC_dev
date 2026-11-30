@@ -577,7 +577,10 @@ def curves(records):
                     vals = np.asarray(list(by_s.values()))
                     out.setdefault(key, {}).setdefault(d, {}).setdefault(arm, []).append(
                         {"kind": kind, "level": level, "n_sessions": int(len(vals)),
-                         "mean": float(vals.mean()), "sem": float(vals.std(ddof=1) / np.sqrt(len(vals))) if len(vals) > 1 else None})
+                         "mean": float(vals.mean()), "sem": float(vals.std(ddof=1) / np.sqrt(len(vals))) if len(vals) > 1 else None,
+                         # Robust to one numerically broken session (Loco's loco_20170216_02); figure E plots these.
+                         "median": float(np.median(vals)), "q25": float(np.percentile(vals, 25)),
+                         "q75": float(np.percentile(vals, 75))})
     return out
 
 

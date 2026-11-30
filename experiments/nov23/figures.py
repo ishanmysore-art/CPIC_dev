@@ -72,6 +72,11 @@ GRID_COLOR = nov9.GRID
 bar_labels = nov9.bar_labels
 
 SESSION_NOTE = "sessions are the unit (seeds averaged first)"
+LOCO_FLOOR = -1.0   # figF2 axis floor: below it, values are drawn at the floor with the true value printed
+# Sessions diagnosed after their result, marked † in figF2. Descriptive only: no Loco exclusion rule exists.
+LOCO_DIAGNOSED = {"loco_20170216_02": "the cursor barely moves in the test segment (test/train velocity SD "
+                                      "ratio 0.08; diagnosed Nov 26), so R² there is not meaningful; it is not "
+                                      "excluded from the rule"}
 VERDICT = {True: "SUPPORTED", False: "not supported", None: "n/a"}
 
 # (letter, name, method, title). The order is the presentation order and the captions.md order.
@@ -591,6 +596,10 @@ class Figures:
         fig, axes = plt.subplots(2, len(datasets), figsize=(5.6 * len(datasets), 9.0), squeeze=False)
         fig.subplots_adjust(hspace=0.45)
         primary = s["comparisons"]["primary"]["iid_vs_none_frozen_vel_iid25"]
+
+        def iqr(pts):
+            """Asymmetric error bars: median to the 25th and 75th percentiles across sessions."""
+            return [[e["median"] - e["q25"] for e in pts], [e["q75"] - e["median"] for e in pts]]
         for j, d in enumerate(datasets):
             ax_top, ax_bot = axes[0, j], axes[1, j]
             n_sess = 0
@@ -602,17 +611,17 @@ class Figures:
                     pts = clean + sorted([e for e in entries if e["kind"] == kind and
                                           any(np.isclose(e["level"], lv) for lv in ws4.LEVELS)], key=lambda e: e["level"])
                     if len(pts) > 1:
-                        ax_top.errorbar([e["level"] for e in pts], [e["mean"] for e in pts],
-                                        yerr=[e["sem"] or 0 for e in pts], color=color[arm], linestyle=ls,
+                        ax_top.errorbar([e["level"] for e in pts], [e["median"] for e in pts],
+                                        yerr=iqr(pts), color=color[arm], linestyle=ls,
                                         marker="o", markersize=6, capsize=2, linewidth=1.8)
                 pts = clean + sorted([e for e in entries if e["kind"] == "iid"], key=lambda e: e["level"])
                 if len(pts) > 1:
-                    ax_bot.errorbar([e["level"] for e in pts], [e["mean"] for e in pts],
-                                    yerr=[e["sem"] or 0 for e in pts], color=color[arm], marker="o",
+                    ax_bot.errorbar([e["level"] for e in pts], [e["median"] for e in pts],
+                                    yerr=iqr(pts), color=color[arm], marker="o",
                                     markersize=6, capsize=2, linewidth=1.8)
             sub = sorted([e for e in curves[d].get("subset", [])], key=lambda e: e["level"])
             if sub:
-                ax_bot.errorbar([e["level"] for e in sub], [e["mean"] for e in sub], yerr=[e["sem"] or 0 for e in sub],
+                ax_bot.errorbar([e["level"] for e in sub], [e["median"] for e in sub], yerr=iqr(sub),
                                 color=INK_2, marker="s", markersize=8, markerfacecolor=SURFACE, markeredgewidth=2,
                                 linestyle=":", capsize=2)
             c = primary.get(d)
@@ -651,8 +660,11 @@ class Figures:
                   f"the pre-registered grid (shaded: 25% iid, the primary cell). Decision (ws4_masking."
                   f"summarize_records): iid − none at 25% iid missing, Δ > 0 in ≥ 75% of sessions AND Wilcoxon p < "
                   f"0.05 (≥ 10 sessions), per dataset. Bottom: iid masks extended to 90% (descriptive), with the "
-                  f"no-dropout model retrained on only the kept units (information remaining). Points: mean over "
-                  f"sessions of seed means (masks averaged first); error bars ±1 SEM across sessions.")
+                  f"no-dropout model retrained on only the kept units (information remaining). Points: MEDIAN over "
+                  f"sessions of seed means (masks averaged first); error bars span the 25th–75th percentiles across "
+                  f"sessions. Medians, not means: Loco's loco_20170216_02 has almost no cursor movement in its test "
+                  f"segment (clean R² about −47), which alone sets Loco's mean (−2.96). The verdicts are paired "
+                  f"Wilcoxon tests on per-session Δ and do not depend on this display choice.")
 
     # -- F. WS5 --------------------------------------------------------------------------------
     def ws5_predictor_figure(self):
@@ -745,24 +757,41 @@ class Figures:
                 ("refine_pretrained_shuffled", "refined: pretrained critic, time-shuffled B", "^", SERIES[3]),
                 ("refine_random", "refined: random critic", "v", NEUTRAL)]
         fig, axes = plt.subplots(len(metrics), 1, figsize=(13, 5.0 * len(metrics)), squeeze=False)
-        fig.subplots_adjust(hspace=0.6)
+        fig.subplots_adjust(hspace=0.62)
         x = np.arange(len(targets))
         dodge = np.linspace(-0.3, 0.3, len(arms))
+        n_clipped = 0
         for ax, metric in zip(axes[:, 0], metrics):
-            highest = 0.0
-            for k, (arm, label, marker, color) in enumerate(arms):
-                stats = [nov9.mean_sd([r["arms"][arm]["frozen_source_decoder"][metric]["r2_mean"]
-                                       for r in runs if r["target_session"] == t]) for t in targets]
-                ax.errorbar(x + dodge[k], [m for m, _ in stats], yerr=[e for _, e in stats], fmt=marker,
-                            markersize=8, color=color, capsize=2, label=label)
-                highest = max(highest, max(m + e for m, e in stats))
+            stats = {arm: [nov9.mean_sd([r["arms"][arm]["frozen_source_decoder"][metric]["r2_mean"]
+                                         for r in runs if r["target_session"] == t]) for t in targets]
+                     for arm, *_ in arms}
             refit = [np.mean([r["arms"]["target_specific_cpic"]["refit_probe"][metric]["r2_mean"]
                               for r in runs if r["target_session"] == t]) for t in targets]
+            means = [m for v in stats.values() for m, _ in v]
+            # One broken session reaches R² of -10^3; an axis floor keeps every other session readable.
+            floor = LOCO_FLOOR if min(means) < LOCO_FLOOR else min(means) - 0.05
+            highest = max(max(m + e for v in stats.values() for m, e in v if m >= floor), max(refit))
+            for k, (arm, label, marker, color) in enumerate(arms):
+                ms = np.array([m for m, _ in stats[arm]])
+                es = np.array([e for _, e in stats[arm]])
+                ok = ms >= floor
+                ax.errorbar((x + dodge[k])[ok], ms[ok], yerr=es[ok], fmt=marker, markersize=8, color=color,
+                            capsize=2, label=label)
+                for xi, m in zip((x + dodge[k])[~ok], ms[~ok]):
+                    ax.plot(xi, floor, marker, markersize=8, color=color, markeredgecolor=INK,
+                            markeredgewidth=0.8)
+                    ax.annotate(f"{m:+.0f}" if abs(m) >= 100 else f"{m:+.3g}", (xi, floor), xytext=(0, -8),
+                                textcoords="offset points", ha="center", va="top", fontsize=6.5, color=INK_2,
+                                rotation=90)
+                n_clipped += int((~ok).sum())
             ax.plot(x, refit, "_", markersize=28, markeredgewidth=2.5, color=INK_2,
                     label="decoder refit on B alone (reference)")
             ax.axhline(0, color=INK_2, linewidth=0.8)
+            ax.axhline(floor, color=INK_2, linewidth=0.6, linestyle=":")
+            ax.set_ylim(floor - 0.3 * (highest - floor), highest + 0.08 * (highest - floor))
             dates = [session_date(t) for t in targets]
-            ax.set_xticks(x, [f"{dt:%b} {dt.day}, {dt.year}\n{(dt - source).days:+d} days" for dt in dates], fontsize=9)
+            ax.set_xticks(x, [f"{dt:%b} {dt.day}, {dt.year}{' †' if t in LOCO_DIAGNOSED else ''}\n"
+                              f"{(dt - source).days:+d} days" for t, dt in zip(targets, dates)], fontsize=9)
             rd = readings[metric]
             short_name = {"refine_random": "random", "refine_fresh": "fresh", "zero_shot_target_norm": "zero-shot",
                           "refine_pretrained_shuffled": "shuffled"}
@@ -775,8 +804,12 @@ class Figures:
                          f"Nov 9 core rule (random, fresh): {'PASS' if rd['core_pass'] else 'FAIL'} · "
                          f"WS5 rule (+ zero-shot, shuffled): {'PASS' if rd['ws5_pass'] else 'FAIL'}"
                          + ("" if not missing else f" · PROVISIONAL ({len(missing)} missing)"), fontsize=10)
-            nov9.legend_in_headroom(ax, ncol=3, top=max(highest, max(refit)) + 0.25)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, -0.02), ncol=3, fontsize=8.5)
         miss = f" Missing or excluded targets: {', '.join(missing)}." if missing else ""
+        diag = "".join(f" † {t}: {why}." for t, why in LOCO_DIAGNOSED.items() if t in targets)
+        clip = (f" {n_clipped} seed-mean value(s) below R² = {LOCO_FLOOR:g} are drawn at the dotted floor with "
+                f"the true value printed and no error bar." if n_clipped else "")
         self.save(fig, name, "Gate 3 replication on a second monkey (Loco)",
                   f"Loco (Sabes/O'Doherty), M1 array only, source {d['source']} (the earliest session, chosen by name) "
                   f"-> {len(targets)} Loco targets with all 3 seeds, Nov 9 run_pair unchanged (electrode "
@@ -789,7 +822,7 @@ class Figures:
                   f"ceiling). Rule (ws5_replication.gate3_reading): seed-mean refined-pretrained minus control > 0 in "
                   f"EVERY target, against random and fresh (Nov 9 core) and additionally zero-shot and shuffled (WS5 "
                   f"rule, required for 'replicates'); sign counts shown per control. Mean ± 1 SD over 3 seeds per "
-                  f"session (within-session variability only; sessions are the unit of the rule).{miss}")
+                  f"session (within-session variability only; sessions are the unit of the rule).{clip}{diag}{miss}")
 
     # -- G. WS6 ----------------------------------------------------------------------------------
     def ws6_figure(self):
@@ -865,48 +898,141 @@ class Figures:
         dev = self.records(ws2.EXPERIMENT) if (self.results / ws2.EXPERIMENT).exists() else []
         s = lockbox_eval.summarize_lockbox(box, dev)
         self.decisions[name] = s
-        panels = (("zero_shot", "zero-shot (PRIMARY)"), ("refined", "refined vs frozen pooled critic"),
-                  ("refinement_gain", "refinement gain"))
-        groups = (("dev_k_all", "dev evaluation\nsessions", SERIES[0]), ("lockbox", "LOCKBOX\nsessions", SERIES[1]))
-        fig, axes = plt.subplots(1, 3, figsize=(14, 4.8))
-        fig.subplots_adjust(wspace=0.3)
-        for ax, (key, title) in zip(axes, panels):
-            for g, (part, label, color) in enumerate(groups):
-                vals = np.array(list(s[part][key].values()))
-                if len(vals) == 0:
-                    continue
-                ax.plot(g + jitter(len(vals), 0.12, seed=g), vals, "o", markersize=7, color=color, alpha=0.8,
-                        markeredgecolor=SURFACE, markeredgewidth=0.8)
-                m, e = mean_sem(vals)
-                ax.errorbar(g + 0.3, m, yerr=e, fmt="_", markersize=22, markeredgewidth=3, color=INK, capsize=3)
-                ax.annotate(f"{m:+.3f}", (g + 0.3, m), xytext=(14, -3), textcoords="offset points", fontsize=8,
-                            color=INK_2)
-            ax.axhline(0, color=INK_2, linewidth=0.8)
-            ax.set_xticks([0, 1], [f"{lbl}\n(n = {s[p]['n_sessions']})" for p, lbl, _ in groups])
-            ax.set_xlim(-0.5, 1.8)
-            sub = ""
-            if key == "refinement_gain":
-                sub = "\n" + " · ".join(f"{'dev' if p == 'dev_k_all' else 'lockbox'} > 0 in "
-                                        f"{s[p]['n_gain_positive']}/{s[p]['n_sessions']}" for p, _, _ in groups)
-            ax.set_title(title + sub, fontsize=10)
-        axes[0].set_ylabel("frozen pooled decoder R²\n(cursor velocity, test split)")
-        axes[2].set_ylabel("Δ velocity R²")
-        lo = min(a.get_ylim()[0] for a in axes[:2])
-        hi = max(a.get_ylim()[1] for a in axes[:2])
-        for a in axes[:2]:
-            a.set_ylim(lo, hi)
+        rules = s["rules"]["velocity"]
+        flagged = {n for n, f in s["rules"]["degenerate"].items() if f}
+        ratio = s["rules"]["velocity_sd_ratio"]
         n_seeds = len({r["config"]["seed"] for r in box})
+        fig, axes = plt.subplots(1, 3, figsize=(17, 5.2), gridspec_kw={"width_ratios": [1.15, 1.3, 0.8]})
+        fig.subplots_adjust(wspace=0.32)
+
+        def rule_text(key):
+            v = rules[key]["valid_sessions"]
+            return (f"{v['n_positive']}/{v['n_sessions']} > 0 (need {v['min_positive_required']})\n"
+                    f"sign {p_text(v['sign_test_p'])}\n{VERDICT[rules[key]['verdict']]}")
+
+        def column(ax, x, values, color, floor, ceil):
+            """Valid sessions filled; the flagged session hollow; values outside [floor, ceil] drawn at the
+            edge (▼ / ▲) with the true value printed."""
+            names = list(values)
+            xs = x + jitter(len(names), 0.12, seed=int(x * 10))
+            clipped = []
+            for xi, n in zip(xs, names):
+                y = values[n]
+                hollow = n in flagged
+                style = dict(markersize=7, markeredgewidth=1.2 if hollow else 0.8,
+                             markerfacecolor="none" if hollow else color,
+                             markeredgecolor=color if hollow else SURFACE, color=color)
+                if y < floor or y > ceil:
+                    edge = floor if y < floor else ceil
+                    ax.plot(xi, edge, "v" if y < floor else "^", **style)
+                    clipped.append((xi, edge, y))
+                else:
+                    ax.plot(xi, y, "o", alpha=0.85, **style)
+            valid = np.array([values[n] for n in names if n not in flagged])
+            if len(valid):
+                m, e = mean_sem(valid)
+                ax.errorbar(x + 0.3, m, yerr=e, fmt="_", markersize=20, markeredgewidth=3, color=INK, capsize=3)
+            for xi, edge, y in clipped:
+                ax.annotate(f"{y:+.2f}", (xi, edge), xytext=(0, 7 if edge == floor else -12),
+                            textcoords="offset points", ha="center", fontsize=7, color=INK_2)
+            return len(clipped)
+
+        def deltas_floor(keys):
+            vals = [d for k in keys for n, d in rules[k]["delta"].items() if n not in flagged]
+            lo, hi = min(vals + [0.0]), max(vals + [0.0])
+            return lo - 0.35 * (hi - lo), hi + 0.12 * (hi - lo)
+
+        # Left: absolute R², dev evaluation sessions next to the lockbox (L1 is the lockbox zero-shot column).
+        ax = axes[0]
+        cols = [("dev_k_all", "zero_shot", "dev\nzero-shot", SERIES[0]),
+                ("lockbox", "zero_shot", "LOCKBOX\nzero-shot", SERIES[1]),
+                ("dev_k_all", "refined", "dev\nrefined", SERIES[0]),
+                ("lockbox", "refined", "LOCKBOX\nrefined", SERIES[1])]
+        valid_abs = [v for part, key, _, _ in cols for n, v in s[part][key].items() if n not in flagged]
+        floor_abs = min(-0.15, min(valid_abs) - 0.05)
+        n_clip = 0
+        for i, (part, key, _, color) in enumerate(cols):
+            n_clip += column(ax, i, s[part][key], color, floor_abs, max(valid_abs) + 0.03)
+        ax.axhline(0, color=INK_2, linewidth=0.8)
+        ax.set_ylim(floor_abs - 0.03, max(valid_abs) + 0.12)
+        ax.set_xticks(range(len(cols)), [f"{lbl}\n(n = {len(s[p][k])})" for p, k, lbl, _ in cols], fontsize=8)
+        ax.set_xlim(-0.5, len(cols) - 0.2)
+        ax.annotate("L1: " + rule_text("L1_zero_shot_positive").replace("\n", " · ", 1), (1, max(valid_abs) + 0.1),
+                    ha="center", va="top", fontsize=7.5, color=INK_2)
+        ax.set_ylabel("frozen pooled decoder R²\n(cursor velocity, test split)")
+        ax.set_title("Absolute R²: dev evaluation sessions vs lockbox", fontsize=10)
+
+        # Middle: L2, refined minus zero-shot and minus each control, lockbox sessions.
+        l2 = [("L2_refined_vs_zero_shot", "− zero-shot"), ("L2_refined_vs_refine_random", "− random\ncritic"),
+              ("L2_refined_vs_refine_fresh", "− fresh\ncritic"),
+              ("L2_refined_vs_refine_pretrained_shuffled", "− shuffled\ndynamics")]
+        ax = axes[1]
+        floor, hi = deltas_floor([k for k, _ in l2])
+        for i, (key, _) in enumerate(l2):
+            n_clip += column(ax, i, rules[key]["delta"], SERIES[1], floor, hi)
+            ax.annotate(rule_text(key), (i, hi + 0.04 * (hi - floor)), ha="center", va="bottom", fontsize=7.5,
+                        color=INK_2)
+        ax.axhline(0, color=INK_2, linewidth=0.8)
+        ax.set_ylim(floor - 0.05 * (hi - floor), hi + 0.42 * (hi - floor))
+        ax.set_xticks(range(len(l2)), ["refined\n" + lbl for _, lbl in l2], fontsize=8)
+        ax.set_xlim(-0.5, len(l2) - 0.2)
+        ax.set_ylabel("Δ velocity R² (per lockbox session)")
+        ax.set_title("L2: critic refinement vs zero-shot and each control", fontsize=10)
+
+        # Right: L3, CPIC zero-shot minus pooled PCA and pooled raw electrodes (same frozen pooled decoder).
+        l3 = [(f"L3_cpic_vs_{b}", lbl) for b, lbl in (("pca_pooled", "pooled\nPCA"), ("raw_pooled", "pooled\nraw"))
+              if f"L3_cpic_vs_{b}" in rules]
+        ax = axes[2]
+        if l3:
+            floor, hi = deltas_floor([k for k, _ in l3])
+            for i, (key, _) in enumerate(l3):
+                n_clip += column(ax, i, rules[key]["delta"], SERIES[2], floor, hi)
+                ax.annotate(rule_text(key), (i, hi + 0.04 * (hi - floor)), ha="center", va="bottom", fontsize=7.5,
+                            color=INK_2)
+            ax.set_ylim(floor - 0.05 * (hi - floor), hi + 0.42 * (hi - floor))
+            ax.set_xticks(range(len(l3)), ["CPIC −\n" + lbl for _, lbl in l3], fontsize=8)
+            ax.set_xlim(-0.5, len(l3) - 0.2)
+        ax.axhline(0, color=INK_2, linewidth=0.8)
+        ax.set_ylabel("Δ zero-shot velocity R²")
+        ax.set_title("L3: CPIC vs pooled linear readouts", fontsize=10)
+
+        handles = [Line2D([], [], marker="o", linestyle="none", color=SERIES[1], markeredgecolor=SURFACE,
+                          label="lockbox session (valid)"),
+                   Line2D([], [], marker="o", linestyle="none", color=SERIES[0], markeredgecolor=SURFACE,
+                          label="dev evaluation session"),
+                   Line2D([], [], color=INK, linewidth=3, label="mean ± SEM, valid sessions")]
+        if flagged:
+            handles.insert(1, Line2D([], [], marker="o", linestyle="none", markerfacecolor="none",
+                                     markeredgecolor=SERIES[1], color=SERIES[1],
+                                     label="flagged: degenerate test segment"))
+        fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.06), ncol=len(handles), fontsize=8)
+
+        flag_text = ("; ".join(f"{n} (r = {ratio[n]:.2f})" for n in sorted(flagged)) or "none")
+        incl = ", ".join(f"{k.split('_', 1)[1] if k.startswith('L1') else k[3:]} "
+                         f"{rules[k]['all_sessions']['n_positive']}/{rules[k]['all_sessions']['n_sessions']}"
+                         for k in rules)
+        clip_note = (f" {n_clip} value(s) outside the axis range are drawn at its edge (▼ / ▲) with the true value "
+                     f"printed; "
+                     f"means use the true values." if n_clip else "")
         self.save(fig, name, "lockbox: the frozen K=all recipe on never-seen sessions",
                   f"Indy. The three frozen WS2 K=all models (all {len(box[0]['sessions'].get('source', []))} pooled "
                   f"source sessions, seeds 0–2, factorized critic) evaluated ONCE on the {s['lockbox']['n_sessions']} "
                   f"lockbox sessions (drawn from names and dates on Nov 16, never loaded before the evaluation), "
-                  f"next to the same models on the {s['dev_k_all']['n_sessions']} WS2 dev evaluation sessions. Same "
-                  f"evaluation code (ws2_scaling.evaluate_target), same frozen pooled decoder (fit on pooled source "
-                  f"train latents, never refit) applied to each session's test latents, cursor velocity R² (primary). "
-                  f"Refined = read-in initialized from the pooled encoder, trained on the session's unlabeled train "
-                  f"split against the frozen pooled critic. One dot per session, {n_seeds} seed(s) averaged first "
-                  f"(lockbox_eval.summarize_lockbox); black bars: mean ± 1 SEM across sessions. Confirmatory of the dev "
-                  f"result, not a new hypothesis test; reported whatever it shows (PREREG §0.3).")
+                  f"next to the same models on the {s['dev_k_all']['n_sessions']} WS2 dev evaluation sessions (left "
+                  f"only). Same evaluation code (ws2_scaling.evaluate_target) and the same frozen pooled decoder (fit "
+                  f"on pooled source train latents, never refit) applied to each session's test latents; cursor "
+                  f"velocity R² (primary). Refined = read-in initialized from the pooled encoder and trained on the "
+                  f"session's unlabeled train split against the frozen pooled critic; the controls refine against a "
+                  f"random critic, a freshly trained critic, or the pretrained critic on time-shuffled data. Pooled "
+                  f"PCA (d 32) and pooled raw electrodes are fit once on the same sources and read out by the same "
+                  f"frozen pooled-decoder procedure. One dot per session, {n_seeds} seed(s) averaged first. Validity "
+                  f"(freeze amendment §3): a session whose test/train velocity SD ratio r < "
+                  f"{lockbox_eval.DEGENERATE_SD_RATIO:g} is flagged (hollow) and left out of the counts and means: "
+                  f"{flag_text}. Rules L1–L3 (freeze amendment §4) need Δ > 0 in ≥ ⌈{lockbox_eval.FRACTION:g} n⌉ "
+                  f"valid sessions; the exact two-sided sign test is reported, not used for the verdict. Counts with "
+                  f"the flagged session included: {incl}.{clip_note} Verdicts come from "
+                  f"lockbox_eval.summarize_lockbox. Confirmatory of the dev result, reported whatever it shows (PREREG "
+                  f"§0.3); the lockbox is now spent.")
 
     # -- driver ----------------------------------------------------------------------------------
     def build(self, names):

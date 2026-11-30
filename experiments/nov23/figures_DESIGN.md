@@ -120,6 +120,8 @@ Pretrained vs random critic, with the verdict (< 50% at 165–180° and ≥ 90% 
   - The primary cell (25% iid) is shaded, and the panel title carries the pre-registered verdict for iid − none there.
 - **Bottom row:** the redundancy curve, iid masks out to 90%. Hollow squares are the no-dropout model retrained on only the kept units.
 
+**Points are medians over sessions, with error bars spanning the 25th–75th percentiles.** A mean would let Loco's broken session (`loco_20170216_02`, clean R² about −47) set the whole Loco column. The verdicts are paired Wilcoxon tests on per-session Δ, so this display choice doesn't change them.
+
 **How to read it.** The decoder is fit on clean latents and applied to masked latents. A flatter curve for a dropout arm means its latent coordinates move less when units go missing, which is what dropout training is supposed to buy.
 - The clean point (0%) shows the cost of dropout training.
 - In the bottom row:
@@ -162,6 +164,7 @@ Perich velocity R² at offsets 5/10/15 has a low ceiling: on the excluded smoke 
   - the sign counts of refined − control per control;
   - the Nov 9 core rule (random, fresh) and the WS5 rule (plus zero-shot and shuffled) as PASS/FAIL.
 - **Panels:** velocity (primary) and position (secondary).
+- **Axis floor at R² = −1.** One broken session, `loco_20170216_02` (marked †), reaches R² around −1500 in one arm. Values below the floor are drawn on it with the true value printed, so the other sessions stay readable. The caption gives the diagnosis: its test segment has almost no cursor movement. It is not excluded, because no Loco exclusion rule was written beforehand.
 
 **How to read them.**
 - **F:** the critic bound "predicts transfer" only if its column shows a positive, significant ρ that is larger in magnitude than both controls. A positive ρ that the rate correlation matches says the bound tracks electrode-rate similarity, nothing more.
@@ -191,20 +194,23 @@ Perich velocity R² at offsets 5/10/15 has a low ceiling: on the excluded smoke 
 
 ## H. `figH_lockbox`: the frozen K=all recipe on the lockbox
 
-**What it shows.** Per-session zero-shot and refined frozen-decoder velocity R², and the refinement gain, for the frozen WS2 K=all models. Two groups are compared:
+**What it shows.** The one-time lockbox evaluation of the frozen WS2 K=all models, with the method-freeze amendment's rules (PREREG, Thu Nov 26). Seeds are averaged first. Black bars are mean ± SEM over *valid* sessions.
 
-| Group | Sessions |
-|---|---|
-| The 7 WS2 dev evaluation sessions | 7 |
-| The lockbox, evaluated once | 9 |
+| Panel | Contents | Rule |
+|---|---|---|
+| Left | Absolute zero-shot and refined velocity R²: the 7 WS2 dev evaluation sessions next to the 9 lockbox sessions | L1: lockbox zero-shot > 0 |
+| Middle | Per lockbox session: refined − zero-shot, − `refine_random`, − `refine_fresh`, − `refine_pretrained_shuffled` | L2, one verdict each |
+| Right | Per lockbox session: CPIC zero-shot − pooled PCA, − pooled raw electrodes (same frozen pooled-decoder procedure) | L3, one verdict each |
 
-Seeds are averaged first. The bars show mean ± SEM across sessions, and the gain panel gives the sign count of refined > zero-shot.
+- **The validity flag.** A session whose test/train velocity SD ratio is below 0.5 is drawn hollow and left out of the counts and means (§3 of the amendment). The caption names it with its ratio and gives every count with it included.
+- **Clipping.** Values outside the axis range are drawn at its edge (▼ below, ▲ above) with the true value printed. The flagged session (R² about −1, and a +4.5 gain over the random critic) would otherwise squash every other point.
+- **Annotations.** Each column carries its count against ⌈0.75 n⌉, the exact sign-test p (reported, not used for the verdict) and the verdict from `lockbox_eval.summarize_lockbox`.
 
-**How to read it.** Lockbox dots in the same range as the dev dots mean the dev result was not an artifact of choices made on the dev pool. A clear drop is the honest generalization gap, reported whatever it shows (PREREG §0.3).
+**How to read it.** Lockbox dots in the same range as the dev dots mean the dev result was not an artifact of choices made on the dev pool; the gap between the two means is the honest generalization gap. Middle-panel dots above zero are sessions where refining against the pretrained critic beat that comparison. Right-panel dots above zero are sessions where CPIC beat a pooled linear readout of the same sources.
 
-**It supports:** confirmation, or failure to confirm, of the dev-set K=all result on sessions no decision ever saw.
+**It supports:** confirmation, or failure to confirm, of the dev-set K=all result, the refinement result and the WS2c pooling reading on sessions no decision ever saw.
 
 **It does not support:**
 - a new hypothesis test: there is no K curve on the lockbox, which is evaluated for K=all only;
-- claims for other K values;
-- claims for other subjects.
+- claims for other K values, other subjects or other arrays;
+- any p < 0.05 claim for a 7/8 count: the sign test cannot reach it at n = 8.
